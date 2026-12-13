@@ -76,7 +76,7 @@ def test_select_returns_rows_columns_and_llm_view():
 
 
 def test_limit_added_when_missing_and_row_cap():
-    result = sql_query("SELECT * FROM sales WHERE units_sold >= 0")
+    result = sql_query("SELECT product_id, region_id, month, SUM(revenue_bdt) AS revenue_bdt FROM sales GROUP BY product_id, region_id, month")   # an aggregate: > 30 rows allowed
     assert result["sql"].endswith(f"LIMIT {config.SQL_MAX_ROWS + 1}")
     assert result["row_count"] == config.SQL_MAX_ROWS == 200
     assert result["truncated"] is True and "note" in result
@@ -92,7 +92,7 @@ def test_existing_limit_is_kept():
 
 
 def test_row_cap_applies_even_with_a_big_limit():
-    result = sql_query("SELECT * FROM sales WHERE units_sold >= 0 LIMIT 5000")
+    result = sql_query("SELECT product_id, region_id, month, SUM(revenue_bdt) AS revenue_bdt FROM sales GROUP BY product_id, region_id, month LIMIT 5000")
     assert result["row_count"] == 200 and result["truncated"] is True
 
 
@@ -130,29 +130,37 @@ def test_describe_unknown_table_is_rejected(name):
 
 
 @pytest.mark.parametrize("sql", [
+    "SELECT * FROM purchase_orders WHERE 1=1",                                 # a WHERE that filters nothing
     "SELECT * FROM purchase_orders",
     "SELECT id, amount_bdt FROM purchase_orders ORDER BY amount_bdt DESC",
     "SELECT * FROM sales LIMIT 50",
-    "SELECT * FROM (SELECT * FROM sales) AS t WHERE t.units_sold > 0",          # the inner SELECT reads all
+    "SELECT * FROM (SELECT * FROM sales) AS t WHERE t.units_sold > 0",
     "SELECT p.id FROM purchase_orders p JOIN divisions d ON d.id = p.division_id",
 ])
-def test_whole_table_reads_of_large_tables_are_rejected(sql):
-    with pytest.raises(ToolError, match="^Filter in SQL: add WHERE or GROUP BY"):
+def test_listings_longer_than_the_llm_view_are_rejected(sql):
+    with pytest.raises(ToolError, match=r"^Your query returned (\d+|more than 200) rows; you can only see 30\. "
+                                        r"Filter further \(e\.g\. by amount, approver, quotations\) or aggregate\.$"):
         sql_query(sql)
+
+
+def test_rejection_gives_the_exact_row_count_when_known():
+    with pytest.raises(ToolError, match="^Your query returned 50 rows; you can only see 30"):
+        sql_query("SELECT * FROM sales WHERE 1=1 LIMIT 50")
 
 
 @pytest.mark.parametrize("sql", [
     "SELECT id FROM purchase_orders WHERE amount_bdt > 500000 AND approved_by_role = 'Manager'",
-    "SELECT region_id, SUM(revenue_bdt) AS r FROM sales GROUP BY region_id",
+    "SELECT * FROM purchase_orders WHERE 1=1 LIMIT 30",                        # fits in the view
+    "SELECT region_id, month, SUM(revenue_bdt) AS r FROM sales GROUP BY region_id, month",  # aggregate: > 30 ok
     "SELECT COUNT(*) AS n, MAX(amount_bdt) AS m FROM purchase_orders",
     "SELECT * FROM divisions",                                                   # small tables are fine
     "SELECT name FROM products WHERE division_id IN (SELECT DISTINCT division_id FROM purchase_orders WHERE id < 5)",
 ])
-def test_filtered_or_aggregated_queries_are_allowed(sql):
+def test_short_or_aggregated_results_are_allowed(sql):
     assert sql_query(sql)["row_count"] >= 1
 
 
-def test_analyse_source_sql_is_not_affected_by_the_filter_rule():
+def test_analyse_source_sql_is_not_affected_by_the_row_guard():
     from app.tools.analyse import analyse
     out = analyse({"operation": "sum", "metric": "amount_bdt", "group_by": ["approved_by_role"],
                    "source_sql": "SELECT * FROM purchase_orders"})

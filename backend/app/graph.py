@@ -32,8 +32,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app import config, llm, tracing
 from app.agents.data_agent import run_data_agent
-from app.agents.doc_agent import run_doc_agent
-from app.agents.evidence import step_context, step_from_data, step_from_doc
+from app.agents.doc_agent import run_doc_agent, sources_for
+from app.agents.evidence import all_hits, step_context, step_from_data, step_from_doc
 from app.agents.report_agent import final_answer, write_report
 from app.agents.supervisor import PlanError, make_plan, replan
 from app.memory import open_checkpointer
@@ -283,12 +283,10 @@ def build_output(session_id: str, state: dict, interrupts, latency_ms: int) -> d
     for part in (rep, fin):
         if part and part.get("usage"):
             records += part["usage"]["llm_calls"]
-    sources, seen = [], set()
-    for s in steps:
-        for src in s["sources"]:
-            if (src["doc_name"], src["section"]) not in seen:
-                seen.add((src["doc_name"], src["section"]))
-                sources.append(src)
+    # Sources: every section the doc steps retrieved; `cited` = the answer the user sees cites it
+    # (the final answer, or the step answers while a report waits for approval).
+    shown = fin["answer_text"] if fin else " ".join(s["answer_text"] for s in steps)
+    sources = sources_for(shown, all_hits(steps))
     return {
         "session_id": session_id,
         "status": "awaiting_approval" if interrupts else ("done" if fin else "error"),

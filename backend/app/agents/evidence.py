@@ -79,7 +79,7 @@ def evidence_text(steps: list[dict], report: dict | None = None) -> str:
         lines = [f"STEP {s['index']} ({s['agent']}): {s['question']}",
                  f"Answer: {s['answer_text'] if s['ok'] else 'FAILED: ' + str(s['error'])}"]
         lines += [f"- tool result: {t}" for t in s["summaries"]]
-        cited = {(src["doc_name"], src["section"]) for src in s["sources"]}
+        cited = {(src["doc_name"], src["section"]) for src in s["sources"] if src.get("cited", True)}
         lines += [f"- policy text ({h['doc_name']}, Section {h['section']}): {h['content']}"
                   for h in s["hits"] if (h["doc_name"], h["section"]) in cited]
         blocks.append("\n".join(lines)[:per_step])

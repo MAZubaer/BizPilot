@@ -143,6 +143,30 @@ def test_doc_only_request(world):
     assert [s["section"] for s in out["sources"]] == ["3.1"] and world.seen["final"] == []
 
 
+OTHER_HIT = {"doc_name": "Procurement Policy", "section": "4.1", "title": "Quotations",
+             "content": "4.1 Quotations. Three quotations above 2,00,000."}
+
+
+def test_sources_mark_which_sections_the_shown_answer_cites(world):
+    world.replies["routing"] = [plan(("doc", "Approval levels"), ("doc", "Quotation rules"))]
+    world.doc_answers += [doc_out("A Director (Procurement Policy, Section 3.1).", hits=[APPROVAL_HIT, OTHER_HIT]),
+                          doc_out("Three quotations (Procurement Policy, Section 4.1).", hits=[OTHER_HIT])]
+    world.replies["final"] = ["Above 5,00,000 a Director approves (Procurement Policy, Section 3.1)."]
+    out = world.turn("Approval levels and quotations?")
+    # The final answer cites only 3.1, so 4.1 is listed as searched but not cited (once).
+    assert [(s["section"], s["cited"]) for s in out["sources"]] == [("3.1", True), ("4.1", False)]
+
+
+def test_evidence_includes_policy_text_of_cited_sources_only():
+    from app.agents.evidence import evidence_text
+    step = {"index": 1, "agent": "doc", "question": "q", "ok": True, "answer_text": "a", "error": None,
+            "summaries": [], "hits": [APPROVAL_HIT, OTHER_HIT],
+            "sources": [{"doc_name": "Procurement Policy", "section": "3.1", "cited": True},
+                        {"doc_name": "Procurement Policy", "section": "4.1", "cited": False}]}
+    text = evidence_text([step])
+    assert "Section 3.1)" in text and "Section 4.1)" not in text
+
+
 def test_mixed_request_passes_context_and_combines_with_checks(world):
     world.replies["routing"] = [plan(("doc", "What are the PO approval levels?"),
                                      ("data", "Using the rules found in step 1, which POs break them?"))]
@@ -367,3 +391,33 @@ def test_final_answer_numbers_are_checked_against_what_the_agents_saw(world):
     world.replies["final"] = ["PO 113 and PO 103 broke the approval rule (Procurement Policy, Section 3.1)."]
     result = world.turn(request)
     assert result["unverified_numbers"] == ["103"]          # 103 is only in the hidden rows
+
+
+NOT_CHECKED = "Not checked: three quotations rule - its threshold was not in the policy results."
+
+
+@pytest.mark.parametrize("final_reply, expected", [
+    # The model dropped the line: it is added word for word at the end.
+    ("PO 61 broke the approval rule (Procurement Policy, Section 3.1).",
+     "PO 61 broke the approval rule (Procurement Policy, Section 3.1).\n\n" + NOT_CHECKED),
+    # The model kept it: not added twice.
+    ("PO 61 broke the approval rule (Procurement Policy, Section 3.1). " + NOT_CHECKED,
+     "PO 61 broke the approval rule (Procurement Policy, Section 3.1). " + NOT_CHECKED),
+])
+def test_final_answer_always_keeps_not_checked_lines(world, final_reply, expected):
+    world.replies["routing"] = [plan(("doc", "What are the PO rules?"), ("data", "Which POs break them?"))]
+    world.doc_answers.append(doc_out("Above BDT 5,00,000 a Director must approve (Procurement Policy, Section 3.1)."))
+    pos = {"r1": {"sql": "SELECT id FROM purchase_orders WHERE amount_bdt > 500000", "rows": [{"id": 61}],
+                  "row_count": 1}}
+    world.data_answers.append(data_out(f"PO 61 broke the approval rule.\n{NOT_CHECKED}", results=pos))
+    world.replies["final"] = [final_reply]
+    out = world.turn("Did any purchase orders break the procurement policy?")
+    assert out["answer_text"] == expected and out["answer_text"].count("Not checked:") == 1
+
+
+def test_every_prompt_asks_for_bangladeshi_number_style():
+    from app.prompts import BDT_STYLE, doc_agent_prompt
+    assert "6,85,000" in BDT_STYLE and "12.4 lakh" in BDT_STYLE and "257.6 crore" in BDT_STYLE
+    for prompt in (data_agent_prompt(), doc_agent_prompt(), report_prompt(), final_prompt()):
+        assert BDT_STYLE in prompt
+    assert 'Copy every line that starts with\n   "Not checked:"' in final_prompt()

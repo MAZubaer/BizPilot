@@ -120,7 +120,7 @@ def test_failed_repair_call_keeps_the_first_answer(fake_llm):
 
 
 def test_only_llm_view_is_sent_but_full_rows_are_returned(fake_llm):
-    fake = fake_llm([tool_call("sql_query", {"query": "SELECT * FROM sales WHERE units_sold >= 0"}, "c1"), AIMessage("Done.")])
+    fake = fake_llm([tool_call("sql_query", {"query": "SELECT product_id, region_id, month, SUM(revenue_bdt) AS revenue_bdt FROM sales GROUP BY product_id, region_id, month"}, "c1"), AIMessage("Done.")])
     out = run_data_agent("Show me all sales rows")
     sent = json.loads(tool_messages(fake.seen[1]["messages"])[0].content)
     assert len(sent["rows"]) == config.LLM_MAX_ROWS == 30
@@ -260,7 +260,7 @@ def test_prompt_forbids_invented_thresholds_and_asks_for_unchecked_rules():
     prompt = data_agent_prompt()
     assert "Use only limits and thresholds stated in those results or in the request: never assume or invent one." in prompt
     assert 'end your answer with "Not checked: <rule> -' in prompt
-    assert "If a step lists rules it could not\n   check, say which ones and why." in final_prompt()
+    assert 'Copy every line that starts with\n   "Not checked:" from the results word for word.' in final_prompt()
 
 
 def _result(call_id, result_id, rows):
@@ -297,7 +297,7 @@ def test_agent_sends_old_results_without_rows_but_checks_numbers_against_full_re
 def test_number_only_in_hidden_rows_is_flagged_and_repaired(fake_llm):
     """The model sees 30 of 200 PO rows; '103' exists only in the hidden rows, so it is a copying
     error (e.g. 113 -> 103) or a guess: flagged, and the repair turn fixes it."""
-    fake = fake_llm([tool_call("sql_query", {"query": "SELECT id FROM purchase_orders WHERE id > 0 ORDER BY id"}, "c1"),
+    fake = fake_llm([tool_call("sql_query", {"query": "SELECT id, COUNT(*) AS n FROM purchase_orders GROUP BY id ORDER BY id"}, "c1"),
                      AIMessage("PO 103 broke the rule."),
                      AIMessage("PO 13 broke the rule.")])
     out = run_data_agent("Which PO broke the rule?")
@@ -325,3 +325,15 @@ def test_tool_calls_are_traced_with_short_summaries(fake_llm):
     assert row["kind"] == "tool" and row["agent"] == "data" and row["tool"] == "analyse"
     assert "compare_to_target" in row["input_summary"] and row["error"] is None
     assert len(row["output_summary"]) <= config.TRACE_SUMMARY_CHARS
+
+
+def test_long_listing_is_rejected_and_its_rows_never_reach_the_model(fake_llm):
+    fake = fake_llm([tool_call("sql_query", {"query": "SELECT * FROM purchase_orders WHERE 1=1"}, "c1"),
+                     AIMessage("I will filter further.")])
+    out = run_data_agent("Which purchase orders broke the procurement policy?")
+    [sent] = tool_messages(fake.seen[1]["messages"])
+    body = json.loads(sent.content)
+    assert list(body) == ["error"] and body["error"].startswith("Your query returned ")
+    assert "you can only see 30. Filter further (e.g. by amount, approver, quotations) or aggregate." in body["error"]
+    [call] = out["tool_calls"]
+    assert not call["ok"] and "rows" not in json.dumps(call.get("result") or {})

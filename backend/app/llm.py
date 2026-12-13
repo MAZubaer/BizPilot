@@ -152,12 +152,12 @@ def build_model(provider: str, model: str, role: Role):
     return ChatGoogleGenerativeAI(model=model, api_key=os.environ["GEMINI_API_KEY"], **common)
 
 
-def estimate_tokens(messages: Sequence[BaseMessage], tools: list | None) -> int:
-    """Rough size of a call: message and tool-schema characters / 4, plus the expected output."""
+def estimate_prompt_tokens(messages: Sequence[BaseMessage], tools: list | None) -> int:
+    """Rough prompt size of a call: message and tool-schema characters / 4."""
     chars = sum(len(str(m.content)) + len(str(getattr(m, "tool_calls", None) or "")) for m in messages)
     if tools:
         chars += len(json.dumps(tools, default=str))
-    return chars // config.PACER_CHARS_PER_TOKEN + config.PACER_OUTPUT_ESTIMATE
+    return chars // config.PACER_CHARS_PER_TOKEN
 
 
 def _status(exc: Exception) -> int | None:
@@ -211,8 +211,10 @@ def invoke_llm(role: Role, messages: Sequence[BaseMessage], tools: list | None =
                                   "hit its rate limit in this request.")
     calls: list[CallRecord] = []
     errors: list[str] = []
-    estimate = estimate_tokens(messages, tools)
+    prompt_tokens = estimate_prompt_tokens(messages, tools)
     for provider, model_name in chain:
+        # Only uncached tokens count toward Groq's limit: expect the cache share recent calls got.
+        estimate = pacer.uncached_estimate(provider, model_name, role, prompt_tokens)
         wait = pacer.wait_seconds(provider, model_name, estimate)
         if wait is None or wait > config.PACER_MAX_WAIT_S:   # would pass tokens/minute: next model
             reason = "too large for its limit" if wait is None else f"would wait {wait:.0f}s"
@@ -255,6 +257,7 @@ def invoke_llm(role: Role, messages: Sequence[BaseMessage], tools: list | None =
                                 tokens_out=usage.get("output_tokens", 0), tokens_cached=cached)
             _log(record, calls)
             pacer.record(provider, model_name, record.tokens_in - cached + record.tokens_out)  # cached: free
+            pacer.note_cache(provider, model_name, role, record.tokens_in, cached)
             return LLMResponse(message, calls)
     raise LLMUnavailableError("All models failed: " + " | ".join(errors), calls)
 

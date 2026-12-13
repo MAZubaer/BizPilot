@@ -79,8 +79,11 @@ def test_search_is_dispatched_and_quoted_excerpts_are_sent(agent):
     [sent] = tool_messages(fake.seen[1]["messages"])
     assert sent.content.startswith("QUOTED POLICY EXCERPTS") and '<excerpt doc="Procurement Policy" section="3.1"' in sent.content
     assert out["answer_text"] == GOOD
-    assert out["sources"] == [{"doc_name": "Procurement Policy", "section": "3.1", "title": "Approval limits",
-                               "snippet": "3.1 Approval limits. Above 5,00,000: Director."}]  # cited only
+    assert out["sources"] == [   # cited sections first, then the other sections searched
+        {"doc_name": "Procurement Policy", "section": "3.1", "title": "Approval limits",
+         "snippet": "3.1 Approval limits. Above 5,00,000: Director.", "cited": True},
+        {"doc_name": "Procurement Policy", "section": "3.3", "title": "Higher authority",
+         "snippet": "3.3 Higher authority. A higher level may approve.", "cited": False}]
     assert out["unverified_citations"] == [] and out["repair"] is None and out["error"] is None
     [call] = out["tool_calls"]
     assert call["ok"] and [h["section"] for h in call["hits"]] == ["3.1", "3.3"]

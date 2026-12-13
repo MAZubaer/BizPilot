@@ -21,7 +21,8 @@ export type ChartSpec =
   | { type: "bar" | "line"; title?: string; xKey: string; series: { dataKey: string; name: string }[]; data: Row[] }
   | { type: "pie"; title?: string; nameKey: string; dataKey: string; data: Row[] };
 
-export type Source = { doc_name: string; section: string; title?: string; snippet?: string };
+// cited: the answer cites this section; false = searched but not cited (older saved messages: missing = cited).
+export type Source = { doc_name: string; section: string; title?: string; snippet?: string; cited?: boolean };
 
 export type Approval = { report_id: string; title: string; preview_md: string };
 

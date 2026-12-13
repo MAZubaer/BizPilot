@@ -76,3 +76,25 @@ def test_citations_must_be_among_retrieved_sections():
 def test_section_and_step_labels_are_not_numbers():
     text = "Per Procurement Policy, Section 3.1 and step 2, PO 61 needed a Director (Section 4)."
     assert [n["text"] for n in extract_numbers(text)] == ["61"]
+
+
+# ----------------------------------------------------------------------------- Bangladeshi number forms
+
+BDT_RESULTS = {"r1": {"total_bdt": 2_576_326_639, "po_amount": 685_000, "gap": 1_235_000, "big": 12_345_678}}
+
+
+@pytest.mark.parametrize("text", [
+    "257.6 crore", "257.63 crores", "BDT 2,57,63,26,639",                   # 2,576,326,639
+    "6,85,000", "6.85 lakh", "6.85 lac", "Tk 6,85,000/-",                    # 685,000
+    "12.4 lakh", "12.35 lakhs", "12,35,000",                                # 1,235,000 (12.4 rounds it up)
+    "1,23,45,678", "1.23 crore", "123.5 lakh",                              # 12,345,678
+])
+def test_bangladeshi_forms_of_a_verified_number_are_accepted(text):
+    [number] = check_numbers(f"The amount was {text}.", BDT_RESULTS)
+    assert number["verified"], number
+
+
+@pytest.mark.parametrize("text", ["258.9 crore", "6.95 lakh", "12.6 lakh", "1,24,45,678", "1.3 crore"])
+def test_wrong_bangladeshi_amounts_are_still_flagged(text):
+    [number] = check_numbers(f"The amount was {text}.", BDT_RESULTS)
+    assert not number["verified"], number

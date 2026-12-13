@@ -71,6 +71,7 @@ class Clock:
 def clock(monkeypatch):
     fake = Clock()
     monkeypatch.setattr(pacer, "_window", {})
+    monkeypatch.setattr(pacer, "_cache_shares", {})
     monkeypatch.setattr(pacer, "_now", fake.now)
     monkeypatch.setattr(pacer, "_sleep", fake.sleep)
     return fake
@@ -372,3 +373,45 @@ def test_every_llm_attempt_is_traced_when_a_tracer_is_active(fakes):
     assert worked["model"] == "qwen/qwen3.8-27b" and (worked["tokens_in"], worked["tokens_out"]) == (300, 40)
     assert worked["error"] is None and tracer.total_tokens == 340
     assert "secret prompt" not in str(tracer.rows)            # prompts are never stored
+
+
+def test_pacer_expects_the_lowest_recent_cache_share_capped(clock):
+    model = ("groq", "openai/gpt-oss-120b")
+    assert pacer.expected_cache_share(*model, "data") == 0.0                      # nothing seen: no discount
+    for cached in (1800, 1200, 1500):                                           # 90%, 60%, 75% cached
+        pacer.note_cache(*model, "data", 2000, cached)
+    assert pacer.expected_cache_share(*model, "data") == 0.6                    # the lowest: conservative
+    assert pacer.uncached_estimate(*model, "data", 1000) == 400 + config.PACER_OUTPUT_ESTIMATE
+    assert pacer.expected_cache_share(*model, "final") == 0.0                   # per role
+    assert pacer.expected_cache_share("groq", "openai/gpt-oss-20b", "data") == 0.0   # per model
+    for _ in range(3):
+        pacer.note_cache(*model, "data", 2000, 2000)                            # 100% cached...
+    assert pacer.expected_cache_share(*model, "data") == 0.8                    # ...capped at 80%
+    clock.t += config.PACER_CACHE_MAX_AGE_S + 1
+    assert pacer.expected_cache_share(*model, "data") == 0.0                    # too old: forgotten
+    pacer.note_cache("gemini", "gemini-3.5-flash-lite", "data", 2000, 2000)    # not paced: not tracked
+    assert pacer.uncached_estimate("gemini", "gemini-3.5-flash-lite", "data", 1000) == 1000 + config.PACER_OUTPUT_ESTIMATE
+
+
+def test_pacer_counts_only_uncached_tokens_before_a_groq_call(fakes, clock):
+    """A call that fits only because most of its prompt is cached is not sent to the next model."""
+    first = ok(tokens_in=2000, tokens_out=50)
+    first.usage_metadata["input_token_details"] = {"cache_read": 1800}         # 90% cached
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [first, ok("second")])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("from qwen")])
+    llm.invoke_llm("data", [HumanMessage("x" * 8000)])                         # ~2,000 prompt tokens
+    assert [t for _w, t in pacer._window[("groq", "openai/gpt-oss-120b")]] == [250]   # recorded uncached only
+    pacer.record("groq", "openai/gpt-oss-120b", 6900)                          # minute used: 7,150 of 8,000
+    response = llm.invoke_llm("data", [HumanMessage("x" * 8000)])
+    # Expected: 2,000 x (1 - 0.8 cap) + 400 output = 800 <= 850 left, so no wait and no fallback.
+    assert response.model == "openai/gpt-oss-120b" and clock.slept == []
+    assert fakes["qwen/qwen3.8-27b"].invocations == 0
+
+
+def test_without_cache_history_the_full_prompt_counts(fakes, clock):
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("from qwen")])
+    pacer.record("groq", "openai/gpt-oss-120b", 7150)
+    response = llm.invoke_llm("data", [HumanMessage("x" * 8000)])              # 2,400 > 850 left
+    assert response.model == "qwen/qwen3.8-27b"
+    assert "Paced: ~2400 tokens" in response.calls[0].error

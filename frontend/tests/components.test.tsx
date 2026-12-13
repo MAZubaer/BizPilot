@@ -72,3 +72,26 @@ describe("ApprovalCard", () => {
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   });
 });
+
+describe("SourceChips cited / searched", () => {
+  it("shows cited sections as chips and the others under a collapsed list", async () => {
+    render(
+      <SourceChips
+        sources={[
+          { doc_name: "Procurement Policy", section: "3.1", snippet: "Director above 5 lakh.", cited: true },
+          { doc_name: "Procurement Policy", section: "4.1", snippet: "Three quotations.", cited: false },
+          { doc_name: "Travel and Expense Policy", section: "2.1", snippet: "Daily allowance.", cited: false },
+        ]}
+      />,
+    );
+    const details = screen.getByText("Other sections searched (2)").closest("details")!;
+    expect(details.open).toBe(false);
+    expect(screen.getByRole("button", { name: /§3.1/ }).closest("details")).toBeNull(); // cited: outside
+    expect(screen.getByRole("button", { name: /§4.1/, hidden: true }).closest("details")).toBe(details);
+    await userEvent.click(screen.getByText("Other sections searched (2)"));
+    expect(details.open).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: /§4.1/ }));
+    expect(screen.getByText("Three quotations.")).toBeTruthy();
+    expect(screen.getByText(/searched, not cited/)).toBeTruthy();
+  });
+});

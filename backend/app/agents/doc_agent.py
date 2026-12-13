@@ -149,19 +149,28 @@ GRAPH = build_graph()
 
 
 def sources_for(answer: str, hits: list[dict]) -> list[dict]:
-    """The retrieved sections the answer actually cites, in citation order (for the UI)."""
-    sources, seen = [], set()
+    """Every retrieved section once, for the UI: first the ones the answer cites (cited=True, in
+    citation order), then the other sections searched (cited=False, in retrieval order)."""
+    cited, seen = [], set()
     for citation in check_citations(answer, hits):
         for h in matching_hits(citation, hits):
-            key = (h["doc_name"], h["section"])
-            if key not in seen:
-                seen.add(key)
-                snippet = h["content"][:config.DOC_SNIPPET_CHARS].rstrip()
-                if len(h["content"]) > config.DOC_SNIPPET_CHARS:
-                    snippet += "..."
-                sources.append({"doc_name": h["doc_name"], "section": h["section"],
-                                "title": h["title"], "snippet": snippet})
-    return sources
+            if (h["doc_name"], h["section"]) not in seen:
+                seen.add((h["doc_name"], h["section"]))
+                cited.append(h)
+    others = []
+    for h in hits:
+        if (h["doc_name"], h["section"]) not in seen:
+            seen.add((h["doc_name"], h["section"]))
+            others.append(h)
+    return [_source(h, True) for h in cited] + [_source(h, False) for h in others]
+
+
+def _source(hit: dict, cited: bool) -> dict:
+    snippet = hit["content"][:config.DOC_SNIPPET_CHARS].rstrip()
+    if len(hit["content"]) > config.DOC_SNIPPET_CHARS:
+        snippet += "..."
+    return {"doc_name": hit["doc_name"], "section": hit["section"], "title": hit["title"],
+            "snippet": snippet, "cited": cited}
 
 
 def run_doc_agent(question: str, history: list[BaseMessage] | None = None,

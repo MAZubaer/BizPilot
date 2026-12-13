@@ -63,6 +63,11 @@ PACER_CHARS_PER_TOKEN = 4      # rough input estimate from message length
 PACER_OUTPUT_ESTIMATE = 400    # expected output tokens of one call (incl. low-effort reasoning)
 PACER_SHARED = True            # counters in Neon (llm_token_usage) so all processes/instances share them
 PACER_NEON_RETRY_S = 60        # after a Neon error, use the in-process counter this long
+# Groq does not count cached prompt tokens toward its limits. Before a call the pacer expects the
+# LOWEST cached share of the last few calls of the same model and role (none seen = 0), capped.
+PACER_CACHE_HISTORY = 3        # calls per (model, role) remembered
+PACER_CACHE_MAX_AGE_S = 300    # older cache observations are ignored
+PACER_CACHE_MAX_SHARE = 0.8    # never expect more than 80% of a prompt to be cached
 
 # --- Data agent ---
 DATA_AGENT_MAX_TOOL_CALLS = 4  # per question (PLAN.md 6.1)
@@ -94,7 +99,7 @@ NEON_CONNECT_TIMEOUT_S = 10
 
 # --- Tool limits (PLAN.md 6.2 and 6.8) ---
 SQL_MAX_ROWS = 200             # rows returned by sql_query (LIMIT added if missing)
-SQL_FILTER_REQUIRED_TABLES = {"sales", "purchase_orders"}   # sql_query must filter or aggregate these
+SQL_ROW_GUARD_TABLES = {"sales", "purchase_orders"}   # sql_query listings over LLM_MAX_ROWS rows are rejected
 SQL_TIMEOUT_S = 5.0            # a query running longer than this is stopped
 SQL_MAX_LENGTH = 2_000         # characters
 ANALYSE_MAX_SOURCE_ROWS = 10_000  # rows analyse() may load from its source query

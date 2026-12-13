@@ -3,19 +3,21 @@
 M3: "every number in an answer must come from a tool result". check_numbers() finds the
 numbers in an answer and looks for each one in the tool results, allowing for rounding at
 the precision the answer shows ("12%" matches 12.17, "4.04 crore" matches 40,410,833).
+Bangladeshi forms of a number are the same number: "6,85,000" (Indian commas), "6.85 lakh" / "lac"
+and "257.6 crore" / "crores" all match 685,000 and 2,576,326,639 within that rounding.
 Dates (2026-07), quarters (Q3), years (2026), time spans ("last 6 months") and list
 markers ("1.") are not checked.
 """
 
 import re
 
-SCALES = {"crore": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5,
+SCALES = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5, "lacs": 1e5,
           "million": 1e6, "mn": 1e6, "billion": 1e9, "bn": 1e9}
 _SKIP_RE = re.compile(r"\b\d{4}-(?:\d{2}(?:-\d{2})?|Q[1-4])\b|\bQ[1-4]\b|^\s*\d+[.)]\s"
                       r"|\b\d{1,2}\s+(?:months?|quarters?|years?|weeks?|days?)\b"
                       r"|\b(?:sections?|steps?)\s+\d+(?:\.\d+)*[a-z]?\b", re.I | re.M)  # labels, not data
 _NUMBER_RE = re.compile(
-    r"(?<![\w.])([-−]?\d(?:[\d,]*\d)?(?:\.\d+)?)(\s*%|\s*(?:crore|cr|lakhs?|lac|million|mn|billion|bn)\b)?",
+    r"(?<![\w.])([-−]?\d(?:[\d,]*\d)?(?:\.\d+)?)(\s*%|\s*(?:crores?|cr|lakhs?|lacs?|million|mn|billion|bn)\b)?",
     re.I)
 
 
@@ -67,7 +69,8 @@ def check_numbers(answer: str, results: dict) -> list[dict]:
     checked = []
     for number in extract_numbers(answer):
         target = abs(number["value"])
-        tolerance = max(number["tolerance"], 1e-9 * max(target, 1.0))
+        # Half a unit of the last digit shown (+ a hair for float error: 12.4 lakh vs 12,35,000).
+        tolerance = max(number["tolerance"] * (1 + 1e-9), 1e-9 * max(target, 1.0))
         source = next((src for value, src in pool if abs(abs(value) - target) <= tolerance), None)
         checked.append({"text": number["text"], "value": round(number["value"], 4),
                         "verified": source is not None, "source": source})

@@ -6,9 +6,15 @@ model's last 60 s of use (0 = now, None = never fits). After a call it calls rec
 The counters are shared through Neon (table llm_token_usage), so every process and every Vercel
 instance sees the same minute. Ages come from Neon's clock, so instances agree. If Neon is not
 configured or fails, an in-process window is used instead (and Neon is skipped for a minute).
+
+Groq does not count cached prompt tokens toward its limits, so only uncached tokens are counted:
+record() gets the real uncached count after a call, and before a call uncached_estimate() lowers
+the prompt estimate by the cached share recent calls of the same model and role actually got
+(conservative: the lowest of the last few, capped; a fresh process expects no cache).
 """
 
 import logging
+import math
 import threading
 import time
 from collections import deque
@@ -35,6 +41,8 @@ INSERT INTO llm_token_usage (provider, model, tokens) VALUES (%s, %s, %s)
 _window: dict[tuple[str, str], deque] = {}   # in-process fallback: (provider, model) -> (time, tokens)
 _window_lock = threading.Lock()
 _now, _sleep = time.monotonic, time.sleep    # replaced in tests
+
+_cache_shares: dict[tuple[str, str, str], deque] = {}   # (provider, model, role) -> (time, cached share)
 
 _conn = None                                 # one cached Neon connection per process
 _neon_lock = threading.Lock()                # a psycopg connection is used by one thread at a time
@@ -113,6 +121,31 @@ def record(provider: str, model: str, tokens: int) -> None:
             _neon(RECORD_SQL, (provider, model, tokens))
         except (NeonError, psycopg.Error):
             pass   # already logged; the in-process window has it
+
+
+def note_cache(provider: str, model: str, role: str, tokens_in: int, cached: int) -> None:
+    """Remember which share of a call's prompt was cached (in-process: a guess, not a counter)."""
+    if provider not in config.PACER_TOKENS_PER_MINUTE or tokens_in <= 0:
+        return
+    with _window_lock:
+        history = _cache_shares.setdefault((provider, model, role), deque(maxlen=config.PACER_CACHE_HISTORY))
+        history.append((_now(), min(max(cached / tokens_in, 0.0), 1.0)))
+
+
+def expected_cache_share(provider: str, model: str, role: str) -> float:
+    """The lowest cached share of the recent calls (0 if none), capped at PACER_CACHE_MAX_SHARE."""
+    with _window_lock:
+        recent = [share for when, share in _cache_shares.get((provider, model, role), ())
+                  if _now() - when <= config.PACER_CACHE_MAX_AGE_S]
+    return min(min(recent), config.PACER_CACHE_MAX_SHARE) if recent else 0.0
+
+
+def uncached_estimate(provider: str, model: str, role: str, prompt_tokens: int) -> int:
+    """Expected tokens of a call that count toward the limit: uncached prompt + expected output."""
+    if provider not in config.PACER_TOKENS_PER_MINUTE:
+        return prompt_tokens + config.PACER_OUTPUT_ESTIMATE
+    share = expected_cache_share(provider, model, role)
+    return math.ceil(prompt_tokens * (1 - share)) + config.PACER_OUTPUT_ESTIMATE
 
 
 def sleep(seconds: float) -> None:

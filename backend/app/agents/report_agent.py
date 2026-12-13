@@ -7,7 +7,10 @@ returned so the UI can flag it.
 
 final_answer(): one LLM call ("final" role) that combines several steps (and the report status)
 into the answer. The same checks are applied and reported (no repair turn, to save tokens).
+Any "Not checked: ..." line of a step is always kept: added word for word if the model dropped it.
 """
+
+import re
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
@@ -66,6 +69,20 @@ def write_report(request: str, steps: list[dict]) -> dict:
             "usage": llm.usage_summary(calls), "error": None}
 
 
+NOT_CHECKED_RE = re.compile(r"Not checked:[^\n]*", re.I)
+
+
+def keep_not_checked(text: str, steps: list[dict]) -> str:
+    """The answer plus every step's "Not checked: ..." line that it does not already contain."""
+    missing = []
+    for s in steps:
+        for line in NOT_CHECKED_RE.findall(s["answer_text"] or ""):
+            line = line.strip()
+            if line.lower() not in text.lower() and line not in missing:
+                missing.append(line)
+    return "\n\n".join([text, *missing]) if missing else text
+
+
 def final_answer(request: str, steps: list[dict], report: dict | None) -> dict:
     """Returns {answer_text, unverified_numbers, unverified_citations, usage, error}."""
     messages = [SystemMessage(final_prompt()),
@@ -80,7 +97,7 @@ def final_answer(request: str, steps: list[dict], report: dict | None) -> dict:
         numbers, citations = check_text(text, steps)
         return {"answer_text": text, "unverified_numbers": numbers, "unverified_citations": citations,
                 "usage": llm.usage_summary(llm.records_as_dicts(e.calls)), "error": str(e)}
-    text = response.message.text.strip()
+    text = keep_not_checked(response.message.text.strip(), steps)
     numbers, citations = check_text(text, steps)
     return {"answer_text": text, "unverified_numbers": numbers, "unverified_citations": citations,
             "usage": llm.usage_summary(llm.records_as_dicts(response.calls)), "error": None}
