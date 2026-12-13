@@ -1,6 +1,7 @@
--- Neon schema for BizPilot, M4 (policy RAG). Safe to run more than once.
+-- Neon schema for BizPilot. Safe to run more than once.
 -- Run from backend/:  python -m scripts.init_neon
--- Later milestones add the checkpointer, reports and traces.
+-- M4: documents (policy RAG). M5: reports; the LangGraph checkpointer tables are created by
+-- init_neon.py with PostgresSaver.setup(). Traces come in M6.
 
 CREATE EXTENSION IF NOT EXISTS vector;
 
@@ -20,3 +21,17 @@ CREATE TABLE IF NOT EXISTS documents (
 -- Cosine-distance index for doc_search (`ORDER BY embedding <=> query`).
 CREATE INDEX IF NOT EXISTS documents_embedding_hnsw
     ON documents USING hnsw (embedding vector_cosine_ops);
+
+-- M5: management reports waiting for (or after) human approval. PLAN.md 6.6.
+CREATE TABLE IF NOT EXISTS reports (
+    id            TEXT PRIMARY KEY,                 -- e.g. 'rep_3f9a0c1b2d4e'
+    session_id    TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    content_md    TEXT NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'pending'
+                  CHECK (status IN ('pending', 'approved', 'rejected')),
+    decision_note TEXT,                             -- optional note from the approver
+    created_at    TIMESTAMPTZ DEFAULT now(),
+    decided_at    TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS reports_session_idx ON reports (session_id);

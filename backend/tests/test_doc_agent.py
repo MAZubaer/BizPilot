@@ -181,3 +181,15 @@ def test_prompt_rules_and_fixed_cacheable_prefix(agent):
     systems = [s["messages"][0] for s in fake.seen]
     assert all(isinstance(m, SystemMessage) for m in systems) and len({m.content for m in systems}) == 1
     assert all(s["tools"] is doc_agent.TOOLS for s in fake.seen)
+
+
+def test_original_request_reaches_the_doc_agent_and_all_rules_rule(agent):
+    fake = agent([AIMessage(NOT_COVERED)])
+    doc_agent.run_doc_agent("List all procurement rules for purchase orders",
+                            original="Did any purchase orders break the procurement policy?")
+    sent = fake.seen[0]["messages"][-1].content
+    assert sent == ("USER'S ORIGINAL REQUEST: Did any purchase orders break the procurement policy?\n"
+                    "YOUR TASK: List all procurement rules for purchase orders")
+    prompt = fake.seen[0]["messages"][0].content
+    assert "follow the original request" in prompt
+    assert "When asked for ALL the rules on a topic" in prompt and "also search any section an excerpt refers to" in prompt

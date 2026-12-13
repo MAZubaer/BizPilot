@@ -1,0 +1,341 @@
+"""Tests for the supervisor graph (app.graph): mocked LLM, mocked agents, in-memory checkpointer."""
+
+import json
+
+import pytest
+from langchain_core.messages import AIMessage
+from langgraph.checkpoint.memory import InMemorySaver
+
+from app import config, graph, llm
+from app.agents.supervisor import PlanError, make_plan, parse_plan
+from app.prompts import data_agent_prompt, final_prompt, report_prompt, supervisor_prompt
+from app.tools.common import ToolError
+
+RECORD = {"role": "x", "provider": "groq", "model": "openai/gpt-oss-120b", "ok": True, "latency_ms": 5,
+          "tokens_in": 1000, "tokens_out": 50, "tokens_cached": 256, "attempt": 1, "error": None}
+KHULNA = {"operation": "compare_to_target", "table": [{"division": "Building Materials", "region": "Khulna",
+                                                       "attainment_pct": 82.01, "gap_bdt": -40410833.0}],
+          "summary": "1 of 12 pairs below target: Building Materials / Khulna at 82.01% (17.99% short).",
+          "llm_view": {}}
+APPROVAL_HIT = {"doc_name": "Procurement Policy", "section": "3.1", "title": "Approval limits",
+                "content": "3.1 Approval limits. Up to 1,00,000: Manager. Above 5,00,000: Director.", "score": 0.8}
+
+
+def plan(*steps, report=False):
+    return json.dumps({"steps": [{"agent": a, "question": q} for a, q in steps], "needs_report": report})
+
+
+def data_out(answer, results=None, charts=(), error=None):
+    results = {"r1": KHULNA} if results is None else results
+    calls = [{"result_id": rid, "tool": "sql_query" if "sql" in res else "analyse", "args": {}, "ok": True,
+              "result": res, "latency_ms": 1} for rid, res in results.items()]
+    return {"answer_text": answer, "numbers_used": [], "unverified_numbers": [], "repair": None,
+            "charts": list(charts), "tool_calls": calls, "error": error,
+            "usage": {**llm.usage_summary([RECORD]), "latency_ms": 3}}
+
+
+def doc_out(answer, hits=(APPROVAL_HIT,)):
+    hits = list(hits)
+    return {"answer_text": answer, "retrieved": hits, "unverified_citations": [], "repair": None,
+            "sources": [{k: h[k] for k in ("doc_name", "section", "title")} | {"snippet": h["content"]} for h in hits],
+            "tool_calls": [{"tool": "doc_search", "args": {"query": "q"}, "ok": True, "hits": [], "latency_ms": 1}],
+            "error": None, "usage": {**llm.usage_summary([RECORD]), "latency_ms": 3}}
+
+
+class World:
+    """Fake LLM (scripted replies per role), fake agents and a fake reports table."""
+
+    def __init__(self, monkeypatch):
+        self.replies = {"routing": [], "report": [], "final": []}
+        self.seen = {"routing": [], "report": [], "final": []}
+        self.data_answers, self.doc_answers, self.agent_calls = [], [], []
+        self.reports, self.decisions = {}, []
+        self.saver = InMemorySaver()
+        monkeypatch.setattr(llm, "invoke_llm", self.invoke_llm)
+        monkeypatch.setattr(graph, "run_data_agent", self.agent("data", self.data_answers))
+        monkeypatch.setattr(graph, "run_doc_agent", self.agent("doc", self.doc_answers))
+        monkeypatch.setattr(graph, "save_report_draft", self.save_report_draft)
+        monkeypatch.setattr(graph, "decide_report", self.decide_report)
+
+    def invoke_llm(self, role, messages, tools=None, tool_choice=None):
+        self.seen[role].append(list(messages))
+        reply = self.replies[role].pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return llm.LLMResponse(AIMessage(reply), [llm.CallRecord(role, "groq", "m", True, 5, 800, 40, 0)])
+
+    def agent(self, name, answers):
+        def run(question, history=None, context=None, original=None):
+            self.agent_calls.append({"agent": name, "question": question, "context": context, "original": original})
+            return answers.pop(0)
+        return run
+
+    def save_report_draft(self, session_id, title, markdown):
+        report_id = f"rep_{len(self.reports) + 1}"
+        self.reports[report_id] = {"session_id": session_id, "title": title, "status": "pending"}
+        return report_id
+
+    def decide_report(self, report_id, decision, note=None):
+        self.decisions.append((report_id, decision, note))
+        self.reports[report_id]["status"] = {"approve": "approved", "reject": "rejected"}[decision]
+        return {"id": report_id, "title": self.reports[report_id]["title"],
+                "status": self.reports[report_id]["status"], "decided_at": "2026-12-13 10:00:00+00"}
+
+    def turn(self, message=None, resume=None, session="s1"):
+        return graph.run_turn(session, message=message, resume=resume, checkpointer=self.saver)
+
+
+@pytest.fixture
+def world(monkeypatch):
+    return World(monkeypatch)
+
+
+# ----------------------------------------------------------------------------- plan validation
+
+def test_parse_plan_accepts_json_with_fences_and_rejects_bad_plans():
+    p = parse_plan('```json\n{"steps": [{"agent": "doc", "question": "Who approves 7 lakh?"}]}\n```')
+    assert p.steps[0].agent == "doc" and p.needs_report is False
+    for bad, message in [("no json here", "No JSON"), ('{"steps": [', "No JSON"),
+                         ('{"steps": []}', "steps"), ('{"steps": [{"agent": "sql", "question": "abc"}]}', "agent"),
+                         (plan(*[("data", f"question {i}") for i in range(7)]), "steps")]:
+        with pytest.raises(ValueError, match=message):
+            parse_plan(bad)
+
+
+def test_invalid_plan_gets_one_retry_with_the_error(world):
+    world.replies["routing"] = ["Sure! I will ask the data agent.", plan(("data", "Q3 target misses"))]
+    p, calls = make_plan("Which region missed its target?", [])
+    assert p.steps[0].question == "Q3 target misses" and len(calls) == 2
+    retry = world.seen["routing"][1]
+    assert "not a valid plan: No JSON object found" in retry[-1].content and retry[-2].content.startswith("Sure!")
+
+
+def test_two_invalid_plans_give_a_clear_error(world):
+    world.replies["routing"] = ["nope", '{"steps": "x"}']
+    with pytest.raises(PlanError, match="did not return a valid plan after 2 tries"):
+        make_plan("q", [])
+    world.replies["routing"] = ["nope", "still nope"]
+    out = world.turn("Which region missed its target?")
+    assert out["status"] == "done" and out["answer_text"] == graph.PLAN_FAILED
+    assert out["steps"] == [] and "valid plan" in out["error"] and world.agent_calls == []
+
+
+# ----------------------------------------------------------------------------- routing
+
+def test_data_only_request_uses_the_agent_answer_directly(world):
+    world.replies["routing"] = [plan(("data", "Which division x region missed its 2026-Q3 target?"))]
+    world.data_answers.append(data_out("Building Materials in Khulna was 82.01% of target.",
+                                       charts=[{"type": "bar", "data": []}]))
+    out = world.turn("Which region missed its sales target last quarter?")
+    assert out["status"] == "done" and out["answer_text"] == "Building Materials in Khulna was 82.01% of target."
+    assert world.seen["final"] == [] and out["usage"]["final"] is None        # single-step shortcut: no LLM call
+    assert [c["agent"] for c in world.agent_calls] == ["data"] and world.agent_calls[0]["context"] is None
+    assert out["charts"] == [{"type": "bar", "data": []}] and out["report"] is None
+    assert out["usage"]["totals"]["llm_calls"] == 2                            # planner + the agent's call
+    assert out["usage"]["totals"]["tokens_cached"] == 256
+
+
+def test_doc_only_request(world):
+    world.replies["routing"] = [plan(("doc", "Who must approve a purchase of 7 lakh taka?"))]
+    world.doc_answers.append(doc_out("A Director (Procurement Policy, Section 3.1)."))
+    out = world.turn("Who approves 7 lakh?")
+    assert out["answer_text"] == "A Director (Procurement Policy, Section 3.1)."
+    assert [s["section"] for s in out["sources"]] == ["3.1"] and world.seen["final"] == []
+
+
+def test_mixed_request_passes_context_and_combines_with_checks(world):
+    world.replies["routing"] = [plan(("doc", "What are the PO approval levels?"),
+                                     ("data", "Using the rules found in step 1, which POs break them?"))]
+    world.doc_answers.append(doc_out("Above BDT 5,00,000 a Director must approve (Procurement Policy, Section 3.1)."))
+    pos = {"r1": {"sql": "SELECT id FROM purchase_orders WHERE amount_bdt > 500000", "rows": [{"id": 61}, {"id": 113}],
+                  "row_count": 2, "columns": ["id"], "truncated": False, "llm_view": {}}}
+    world.data_answers.append(data_out("POs 61 and 113 break the approval rule.", results=pos))
+    world.replies["final"] = ["POs 61 and 113 needed a Director (Procurement Policy, Section 3.1); "
+                              "PO 999 too (Procurement Policy, Section 9.9)."]
+    out = world.turn("Did any purchase orders break the procurement policy?")
+
+    data_call = world.agent_calls[1]
+    assert data_call["agent"] == "data" and data_call["question"].startswith("Using the rules found in step 1")
+    assert "Step 1 (doc): What are the PO approval levels?" in data_call["context"]
+    assert "Director must approve (Procurement Policy, Section 3.1)" in data_call["context"]
+    evidence = world.seen["final"][0][-1].content
+    assert "STEP 1 (doc)" in evidence and "STEP 2 (data)" in evidence
+    assert "policy text (Procurement Policy, Section 3.1): 3.1 Approval limits" in evidence
+    assert out["unverified_numbers"] == ["999"]                                 # 61, 113 come from tool rows
+    assert out["unverified_citations"] == ["Procurement Policy, Section 9.9"]   # 3.1 was retrieved
+    assert [s["agent"] for s in out["steps"]] == ["doc", "data"] and out["usage"]["final"]["llm_calls"] == 1
+
+
+def test_six_steps_run_and_seven_are_refused(world):
+    six = [("data", f"Question number {i}") for i in range(6)]
+    world.replies["routing"] = [plan(*six)]
+    world.data_answers += [data_out(f"answer {i}") for i in range(6)]
+    world.replies["final"] = ["All six answered."]
+    out = world.turn("six things please")
+    assert len(out["steps"]) == 6 == config.MAX_PLAN_STEPS and len(world.agent_calls) == 6
+    world.replies["routing"] = [plan(*six, ("data", "one too many")), plan(*six, ("data", "seven"))]
+    with pytest.raises(PlanError, match="at most 6"):
+        make_plan("seven things", [])
+
+
+def test_a_failed_step_triggers_one_replan(world):
+    world.replies["routing"] = [plan(("data", "first try")), plan(("data", "second try, reworded"))]
+    world.data_answers += [data_out("", results={}, error="All models failed: 429"), data_out("It worked: 82.01%.")]
+    world.replies["final"] = ["It worked: 82.01%."]
+    out = world.turn("something")
+    assert [c["question"] for c in world.agent_calls] == ["first try", "second try, reworded"]
+    assert out["replans"] == 1 and [s["ok"] for s in out["steps"]] == [False, True]
+    assert "FAILED STEP:\n- data: first try -> error: All models failed: 429" in world.seen["routing"][1][-1].content
+
+
+# ----------------------------------------------------------------------------- memory
+
+def test_history_reaches_the_supervisor_without_tool_traces(world):
+    world.replies["routing"] = [plan(("data", "Which division x region missed its 2026-Q3 target?")),
+                                plan(("data", "Monthly trend of Building Materials in Khulna, 2026, line chart"))]
+    world.data_answers += [data_out("Building Materials in Khulna missed it (82.01%)."), data_out("Here is the trend.")]
+    world.turn("Which region missed its sales target last quarter?")
+    world.turn("Now show only that division's trend in Khulna for 2026 as a line chart.")
+    second = world.seen["routing"][1][-1].content
+    assert "USER: Which region missed its sales target last quarter?" in second
+    assert "ASSISTANT: Building Materials in Khulna missed it (82.01%)." in second
+    assert "NEW REQUEST:\nNow show only that division's trend" in second
+    assert "compare_to_target" not in second and "pairs below target" not in second   # no tool traces
+    world.replies["routing"] = [plan(("data", "a question"))]
+    world.data_answers.append(data_out("an answer"))
+    world.turn("other session", session="s2")
+    assert "CONVERSATION SO FAR:\n(none)" in world.seen["routing"][2][-1].content    # sessions are separate
+
+
+def test_supervisor_sees_only_the_last_10_messages(world):
+    for i in range(7):
+        world.replies["routing"].append(plan(("data", f"question {i}")))
+        world.data_answers.append(data_out(f"answer {i}"))
+        world.turn(f"request {i}")
+    last = world.seen["routing"][-1][-1].content               # 7th request: 12 earlier messages, last 10 shown
+    assert "USER: request 0\n" not in last and "USER: request 1\n" in last and "ASSISTANT: answer 5" in last
+    assert last.count("USER: ") == 5 and last.count("ASSISTANT: ") == 5
+
+
+# ----------------------------------------------------------------------------- report and approval
+
+REPORT_MD = "# Q3 2026 sales review\n## Summary\nBuilding Materials in Khulna reached 82.01% of target."
+
+
+def start_report(world):
+    world.replies["routing"] = [plan(("data", "2026-Q3 target attainment by division and region"), report=True)]
+    world.data_answers.append(data_out("Building Materials in Khulna was 82.01% of target."))
+    world.replies["report"] = [REPORT_MD]
+    return world.turn("Prepare a one-page sales review for management for Q3 2026.")
+
+
+def test_report_pauses_for_approval_and_resumes_approved_in_a_fresh_graph(world):
+    paused = start_report(world)
+    assert paused["status"] == "awaiting_approval" and paused["answer_text"] is None
+    assert paused["approval"] == {"report_id": "rep_1", "title": "Q3 2026 sales review", "preview_md": REPORT_MD}
+    assert paused["report"]["status"] == "pending" and world.reports["rep_1"]["status"] == "pending"
+    assert world.reports["rep_1"]["session_id"] == "s1"
+
+    # A brand-new compiled graph that shares only the checkpointer (as a new process would).
+    world.replies["final"] = ["The Q3 2026 sales review was approved: Khulna reached 82.01% of target."]
+    done = world.turn(resume={"decision": "approve", "note": "Looks good"})
+    assert done["status"] == "done" and done["report"]["status"] == "approved"
+    assert world.decisions == [("rep_1", "approve", "Looks good")]               # decided exactly once
+    assert 'REPORT: "Q3 2026 sales review", status: approved' in world.seen["final"][0][-1].content
+    assert done["usage"]["report"]["llm_calls"] == 1 and len(done["steps"]) == 1  # steps came from the checkpoint
+    assert done["unverified_numbers"] == []
+
+
+def test_report_can_be_rejected(world):
+    start_report(world)
+    world.replies["final"] = ["The report was rejected."]
+    done = world.turn(resume={"decision": "reject", "note": "Add Q2 comparison"})
+    assert done["report"]["status"] == "rejected" and world.reports["rep_1"]["status"] == "rejected"
+    assert world.decisions == [("rep_1", "reject", "Add Q2 comparison")]
+
+
+def test_invalid_decision_keeps_the_request_paused(world):
+    start_report(world)
+    bad = world.turn(resume={"decision": "maybe"})
+    assert bad["status"] == "awaiting_approval" and "Invalid decision" in bad["error"] and world.decisions == []
+    busy = world.turn("A new question while the report waits")
+    assert busy["status"] == "awaiting_approval" and "waiting for approval" in busy["error"]
+    world.replies["final"] = ["Approved."]
+    assert world.turn(resume={"decision": "approve"})["report"]["status"] == "approved"
+    assert world.turn(resume={"decision": "approve"})["error"].startswith("There is nothing waiting")
+
+
+def test_report_numbers_are_checked_with_one_repair_turn(world):
+    world.replies["routing"] = [plan(("data", "2026-Q3 target attainment"), report=True)]
+    world.data_answers.append(data_out("Khulna was 82.01% of target."))
+    world.replies["report"] = ["# Review\nKhulna reached 82.01%, about 91% of plan (Leave Policy, Section 5.1).",
+                               REPORT_MD]
+    paused = world.turn("Prepare a report")
+    repair_msg = world.seen["report"][1][-1].content
+    assert "these numbers are not in the step results: 91%" in repair_msg
+    assert "these citations were not retrieved: Leave Policy, Section 5.1" in repair_msg
+    assert paused["report"]["repair"]["flagged_numbers"] == ["91%"]
+    assert paused["report"]["unverified_numbers"] == [] and paused["approval"]["preview_md"] == REPORT_MD
+
+
+def test_report_not_saved_means_no_approval(world, monkeypatch):
+    def broken(*args):
+        raise ToolError("Report storage is unavailable: DATABASE_URL is not set.")
+    monkeypatch.setattr(graph, "save_report_draft", broken)
+    world.replies["final"] = ["The review could not be saved."]
+    out = start_report(world)
+    assert out["status"] == "done" and out["report"]["id"] is None
+    assert "unavailable" in out["report"]["error"]
+
+
+def test_message_length_limit(world):
+    assert world.turn("x" * 1001)["error"].startswith("The message must be 1 to 1000 characters")
+    with pytest.raises(ValueError):
+        graph.run_turn("s1", checkpointer=world.saver)
+
+
+# ----------------------------------------------------------------------------- planning rules (prompt fixes)
+
+def test_supervisor_prompt_has_the_dates_and_keeps_the_users_words():
+    prompt = supervisor_prompt()
+    assert "DATES: today is 2026-11-30. Data runs from 2025-01 to 2026-11." in prompt
+    assert '"last quarter" = 2026-Q3 = 2026-07 to 2026-09' in prompt
+    assert '"last quarter" = 2026-Q3 = 2026-07 to 2026-09' in data_agent_prompt()   # same definition
+    assert 'copy relative periods such as "last quarter"\n   as written' in prompt
+    assert "never add or drop a division, region or product" in prompt
+
+
+def test_supervisor_prompt_asks_for_all_rules_in_compliance_checks():
+    prompt = supervisor_prompt()
+    assert 'Compliance requests ("did X break the policy"' in prompt
+    assert "asks\n   for ALL the rules in the relevant policy" in prompt
+    assert "checks X against EVERY rule" in prompt
+
+
+def test_report_and_final_prompts_forbid_unchecked_claims():
+    assert "never say something was checked or is fine unless they say so" in report_prompt()
+    assert 'never say something was checked or is fine (e.g. "all orders had the required' in final_prompt()
+
+
+def test_original_request_reaches_every_step(world):
+    request = "Did any purchase orders break the procurement policy?"
+    world.replies["routing"] = [plan(("doc", "List ALL procurement rules for purchase orders"),
+                                     ("data", "Check every purchase order against every rule from step 1"))]
+    world.doc_answers.append(doc_out("Rules: ... (Procurement Policy, Section 3.1)."))
+    world.data_answers.append(data_out("PO 61 broke the approval rule."))
+    world.replies["final"] = ["PO 61 broke the approval rule (Procurement Policy, Section 3.1)."]
+    world.turn(request)
+    assert [c["original"] for c in world.agent_calls] == [request, request]
+    assert [c["question"] for c in world.agent_calls][0] == "List ALL procurement rules for purchase orders"
+
+
+def test_a_full_rule_list_reaches_the_next_step_uncut(world):
+    rules = " ".join(f"Rule {i}: orders above {i},00,000 BDT need approval level {i} (Procurement Policy, "
+                     f"Section 3.{i})." for i in range(1, 13))
+    assert 1_000 < len(rules) < config.STEP_CONTEXT_MAX_CHARS - 150
+    world.replies["routing"] = [plan(("doc", "List all procurement rules"), ("data", "Check POs against step 1"))]
+    world.doc_answers.append(doc_out(rules))
+    world.data_answers.append(data_out("ok"))
+    world.replies["final"] = ["ok"]
+    world.turn("Did any purchase orders break the procurement policy?")
+    assert rules in world.agent_calls[1]["context"]

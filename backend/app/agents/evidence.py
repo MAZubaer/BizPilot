@@ -1,0 +1,107 @@
+"""Step results in the supervisor graph: how they are stored, summarised and checked.
+
+A "step result" is a plain-JSON dict (it is saved in the checkpointer):
+    {index, agent, question, ok, answer_text, error, charts, sources,
+     tool_results {result_id: full result}, summaries [str], hits [retrieved sections],
+     unverified_numbers, unverified_citations, repair, usage}
+
+- step_context(): short summary of earlier steps, given to the next step's agent.
+- evidence_text(): the step results the report and final-answer LLM may use.
+- check_text(): numbers must come from tool results of ANY step (or retrieved policy text);
+  citations must be sections that a doc step retrieved.
+"""
+
+import json
+
+from app import config
+from app.guardrails import check_citations, check_numbers
+
+
+def jsonable(value):
+    """Plain JSON types only (numpy numbers, dates... become str/float), safe for the checkpointer."""
+    return json.loads(json.dumps(value, default=str))
+
+
+def step_from_data(index: int, question: str, out: dict) -> dict:
+    ok_calls = [c for c in out["tool_calls"] if c["ok"]]
+    summaries = []
+    for c in ok_calls:
+        result = c["result"]
+        if c["tool"] == "analyse":
+            summaries.append(result["summary"] + (f" ({result['note']})" if result.get("note") else ""))
+        elif c["tool"] == "sql_query":
+            rows = json.dumps(result["rows"][:10], default=str, separators=(",", ":"))
+            summaries.append(f"query returned {result['row_count']} rows; first rows: {rows}")
+        elif c["tool"] == "calculator":
+            summaries.append(f"{result['expression']} = {result['result']}")
+    failed = bool(out["error"]) or (out["tool_calls"] and not ok_calls)
+    return jsonable({
+        "index": index, "agent": "data", "question": question, "ok": not failed,
+        "answer_text": out["answer_text"], "error": out["error"] or ("every tool call failed" if failed else None),
+        "charts": out["charts"], "sources": [],
+        "tool_results": {f"s{index}.{c['result_id']}": c["result"] for c in ok_calls},
+        "summaries": summaries, "hits": [],
+        "unverified_numbers": out["unverified_numbers"], "unverified_citations": [],
+        "repair": out["repair"], "usage": out["usage"],
+    })
+
+
+def step_from_doc(index: int, question: str, out: dict) -> dict:
+    ok_calls = [c for c in out["tool_calls"] if c["ok"]]
+    failed = bool(out["error"]) or (out["tool_calls"] and not ok_calls)
+    return jsonable({
+        "index": index, "agent": "doc", "question": question, "ok": not failed,
+        "answer_text": out["answer_text"], "error": out["error"] or ("every search failed" if failed else None),
+        "charts": [], "sources": out["sources"], "tool_results": {}, "summaries": [],
+        "hits": out["retrieved"], "unverified_numbers": [],
+        "unverified_citations": out["unverified_citations"], "repair": out["repair"], "usage": out["usage"],
+    })
+
+
+def step_context(steps: list[dict]) -> str | None:
+    """'Step 1 (doc): question -> answer' for each earlier step, each cut to a few hundred chars."""
+    if not steps:
+        return None
+    parts = []
+    for s in steps:
+        text = s["answer_text"] if s["ok"] else f"(failed: {s['error']})"
+        parts.append(f"Step {s['index']} ({s['agent']}): {s['question']}\nResult: {text}"[:config.STEP_CONTEXT_MAX_CHARS])
+    return "\n\n".join(parts)
+
+
+def evidence_text(steps: list[dict], report: dict | None = None) -> str:
+    """Step answers plus tool summaries and cited policy text, within EVIDENCE_MAX_CHARS."""
+    per_step = config.EVIDENCE_MAX_CHARS // max(len(steps), 1)
+    blocks = []
+    for s in steps:
+        lines = [f"STEP {s['index']} ({s['agent']}): {s['question']}",
+                 f"Answer: {s['answer_text'] if s['ok'] else 'FAILED: ' + str(s['error'])}"]
+        lines += [f"- tool result: {t}" for t in s["summaries"]]
+        cited = {(src["doc_name"], src["section"]) for src in s["sources"]}
+        lines += [f"- policy text ({h['doc_name']}, Section {h['section']}): {h['content']}"
+                  for h in s["hits"] if (h["doc_name"], h["section"]) in cited]
+        blocks.append("\n".join(lines)[:per_step])
+    if report:
+        blocks.append(f"REPORT: \"{report['title']}\", status: {report.get('status') or 'not saved'}")
+    return "\n\n".join(blocks)
+
+
+def number_pool(steps: list[dict]) -> dict:
+    """Everything numbers may come from: every step's tool results and retrieved policy text."""
+    pool = {}
+    for s in steps:
+        pool.update(s["tool_results"])
+        if s["hits"]:
+            pool[f"s{s['index']}.policy"] = [h["content"] for h in s["hits"]]
+    return pool
+
+
+def all_hits(steps: list[dict]) -> list[dict]:
+    return [h for s in steps for h in s["hits"]]
+
+
+def check_text(text: str, steps: list[dict]) -> tuple[list[str], list[str]]:
+    """(unverified numbers, unverified citations) of a text written from the step results."""
+    numbers = [n["text"] for n in check_numbers(text, number_pool(steps)) if not n["verified"]]
+    citations = [c["text"] for c in check_citations(text, all_hits(steps)) if not c["verified"]]
+    return numbers, citations

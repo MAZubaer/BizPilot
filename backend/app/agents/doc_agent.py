@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app import config, llm
 from app.guardrails import check_citations, matching_hits
-from app.prompts import doc_agent_prompt
+from app.prompts import doc_agent_prompt, with_context
 from app.tools.doc_search import doc_search
 from app.tools.common import ToolError
 
@@ -161,12 +161,16 @@ def sources_for(answer: str, hits: list[dict]) -> list[dict]:
     return sources
 
 
-def run_doc_agent(question: str, history: list[BaseMessage] | None = None) -> dict:
-    """Answer one policy question. Returns answer_text, sources, tool_calls, usage,
-    unverified_citations, repair ({draft, flagged_citations} or None) and error."""
+def run_doc_agent(question: str, history: list[BaseMessage] | None = None,
+                  context: str | None = None, original: str | None = None) -> dict:
+    """Answer one policy question. Returns answer_text, sources, retrieved (every section found,
+    full text), tool_calls, usage, unverified_citations, repair ({draft, flagged_citations} or
+    None) and error. `context` = results of earlier steps, passed to the model as data;
+    `original` = the user's own request when `question` is a supervisor sub-question."""
     start = time.perf_counter()
     state = GRAPH.invoke(
-        {"messages": [*(history or []), HumanMessage(question)], "tool_calls_used": 0, "model_calls": 0,
+        {"messages": [*(history or []), HumanMessage(with_context(question, context, original))],
+         "tool_calls_used": 0, "model_calls": 0,
          "hits": [], "tool_log": [], "llm_calls": [], "tool_limit": config.DOC_AGENT_MAX_TOOL_CALLS,
          "repair": None, "error": None},
         {"recursion_limit": 4 * config.DOC_AGENT_MAX_MODEL_CALLS},
@@ -181,6 +185,7 @@ def run_doc_agent(question: str, history: list[BaseMessage] | None = None) -> di
     return {
         "answer_text": answer.strip(),
         "sources": sources_for(answer, state["hits"]),
+        "retrieved": state["hits"],
         "tool_calls": state["tool_log"],
         "usage": {**llm.usage_summary(state["llm_calls"]),
                   "embedding_calls": sum(1 for t in state["tool_log"] if t["ok"]),  # 1 per search

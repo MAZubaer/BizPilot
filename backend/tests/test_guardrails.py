@@ -71,3 +71,8 @@ def test_citations_must_be_among_retrieved_sections():
         ("Remote Work Policy, Section 2", False),            # invented document
         ("Section 3", True)]                                 # no doc name: any retrieved 3.x
     assert check_citations("The policy documents do not cover this.", HITS) == []
+
+
+def test_section_and_step_labels_are_not_numbers():
+    text = "Per Procurement Policy, Section 3.1 and step 2, PO 61 needed a Director (Section 4)."
+    assert [n["text"] for n in extract_numbers(text)] == ["61"]

@@ -20,7 +20,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 
 from app import config
 
-Role = Literal["routing", "data", "doc", "report"]
+Role = Literal["routing", "data", "doc", "report", "final"]
 
 
 class LLMUnavailableError(RuntimeError):

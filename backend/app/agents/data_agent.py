@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app import config, llm
 from app.guardrails import check_numbers
-from app.prompts import data_agent_prompt
+from app.prompts import data_agent_prompt, with_context
 from app.tools.analyse import analyse
 from app.tools.calculator import calculate
 from app.tools.charts import chart_spec
@@ -260,13 +260,18 @@ def build_graph():
 GRAPH = build_graph()
 
 
-def run_data_agent(question: str, history: list[BaseMessage] | None = None) -> dict:
+def run_data_agent(question: str, history: list[BaseMessage] | None = None,
+                   context: str | None = None, original: str | None = None) -> dict:
     """Answer one data question. Returns answer_text, numbers_used, unverified_numbers,
-    repair ({draft, flagged_numbers} or None), charts, tool_calls, usage and error."""
+    repair ({draft, flagged_numbers} or None), charts, tool_calls, usage and error.
+    `context` = results of earlier steps; its numbers count as tool results (they came from
+    earlier steps' tools), e.g. the approval limits a doc step found. `original` = the user's own
+    request when `question` is a supervisor sub-question (the prompt says to follow it on conflicts)."""
     start = time.perf_counter()
     state = GRAPH.invoke(
-        {"messages": [*(history or []), HumanMessage(question)], "tool_calls_used": 0,
-         "model_calls": 0, "results": {}, "charts": [], "tool_log": [], "llm_calls": [],
+        {"messages": [*(history or []), HumanMessage(with_context(question, context, original))], "tool_calls_used": 0,
+         "model_calls": 0, "results": {"context": context} if context else {}, "charts": [],
+         "tool_log": [], "llm_calls": [],
          "tool_limit": config.DATA_AGENT_MAX_TOOL_CALLS, "repair": None,
          "error": None},
         {"recursion_limit": 4 * config.DATA_AGENT_MAX_MODEL_CALLS},

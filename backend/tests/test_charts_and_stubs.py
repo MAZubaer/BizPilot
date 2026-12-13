@@ -1,4 +1,4 @@
-"""Tests for chart_spec, and for the save_report_draft stub (built in M5). doc_search: test_doc_search.py."""
+"""Tests for chart_spec and save_report_draft input checks. Neon round trip: test_neon_integration.py."""
 
 import pytest
 
@@ -48,6 +48,17 @@ def test_chart_errors(args, message):
         chart_spec(*args)
 
 
-def test_reports_are_not_built_yet():
-    with pytest.raises(NotImplementedError, match="M5"):
+@pytest.mark.parametrize("title, markdown, message", [
+    ("  ", "# Report", "needs a title"),
+    ("Q3 review", "", "needs a title"),
+    ("x" * 201, "# Report", "too long"),
+])
+def test_report_draft_input_checks(title, markdown, message):
+    with pytest.raises(ToolError, match=message):
+        save_report_draft("session-1", title, markdown)
+
+
+def test_report_storage_unavailable_is_a_tool_error(monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(ToolError, match="Report storage is unavailable: DATABASE_URL is not set"):
         save_report_draft("session-1", "Q3 review", "# Report")

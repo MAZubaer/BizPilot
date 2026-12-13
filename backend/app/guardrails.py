@@ -12,7 +12,8 @@ import re
 SCALES = {"crore": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5,
           "million": 1e6, "mn": 1e6, "billion": 1e9, "bn": 1e9}
 _SKIP_RE = re.compile(r"\b\d{4}-(?:\d{2}(?:-\d{2})?|Q[1-4])\b|\bQ[1-4]\b|^\s*\d+[.)]\s"
-                      r"|\b\d{1,2}\s+(?:months?|quarters?|years?|weeks?|days?)\b", re.I | re.M)
+                      r"|\b\d{1,2}\s+(?:months?|quarters?|years?|weeks?|days?)\b"
+                      r"|\b(?:sections?|steps?)\s+\d+(?:\.\d+)*[a-z]?\b", re.I | re.M)  # labels, not data
 _NUMBER_RE = re.compile(
     r"(?<![\w.])([-−]?\d(?:[\d,]*\d)?(?:\.\d+)?)(\s*%|\s*(?:crore|cr|lakhs?|lac|million|mn|billion|bn)\b)?",
     re.I)

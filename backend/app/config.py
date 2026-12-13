@@ -18,7 +18,7 @@ GROUND_TRUTH_PATH = DATA_DIR / "ground_truth.json"
 POLICIES_DIR = DATA_DIR / "policies"
 
 # --- LLM models (Groq) ---
-SUPERVISOR_MODEL = "openai/gpt-oss-20b"   # planning / routing and the doc agent
+SUPERVISOR_MODEL = "openai/gpt-oss-20b"   # planning / routing, the doc agent and the final answer
 AGENT_MODEL = "openai/gpt-oss-120b"       # data agent and report agent
 
 # --- Fallback LLM and embeddings (Google AI Studio) ---
@@ -29,9 +29,9 @@ EMBEDDING_DIM = 768
 
 # --- Model per role (PLAN.md 6.3). Fallback order: role model -> other Groq model -> Gemini ---
 ROLE_MODELS = {"routing": SUPERVISOR_MODEL, "data": AGENT_MODEL, "doc": SUPERVISOR_MODEL,
-               "report": AGENT_MODEL}
-ROLE_TEMPERATURE = {"routing": 0.0, "data": 0.1, "doc": 0.1, "report": 0.4}
-ROLE_MAX_TOKENS = {"routing": 1024, "data": 2048, "doc": 1536, "report": 3000}  # incl. reasoning
+               "report": AGENT_MODEL, "final": SUPERVISOR_MODEL}
+ROLE_TEMPERATURE = {"routing": 0.0, "data": 0.1, "doc": 0.1, "report": 0.4, "final": 0.2}
+ROLE_MAX_TOKENS = {"routing": 1024, "data": 2048, "doc": 1536, "report": 3000, "final": 1536}  # incl. reasoning
 GROQ_REASONING_EFFORT = "low"  # gpt-oss: low / medium / high; low keeps tokens down
 
 # --- LLM call limits ---
@@ -46,6 +46,17 @@ DATA_AGENT_MAX_TOOL_CALLS = 4  # per question (PLAN.md 6.1)
 DATA_AGENT_MAX_MODEL_CALLS = 8 # safety stop; normal worst case is 7: 4 tool turns, answer, repair (+1 tool), answer
 FALLING_THRESHOLD_PCT = -5.0   # "falling" = lost more than 5% from first to last month of a window
 TREND_SEASONAL_PEAK_PCT = 25.0 # trend: peak month this far above the median month = seasonal
+
+# --- Supervisor graph (PLAN.md 6.1, 6.5) ---
+MAX_PLAN_STEPS = 6             # steps in one plan
+MAX_REPLANS = 1                # supervisor is called again only if a step fails, at most once
+PLAN_RETRIES = 1               # one retry when the plan is not valid JSON
+SUPERVISOR_HISTORY_MESSAGES = 10   # last messages (questions + final answers) the supervisor sees
+HISTORY_MESSAGE_MAX_CHARS = 600    # each one cut to this length
+STEP_CONTEXT_MAX_CHARS = 1_500  # per earlier step, in the context given to later steps (a full rule list)
+EVIDENCE_MAX_CHARS = 9_000     # step results given to the report / final answer LLM
+MAX_MESSAGE_CHARS = 1_000      # user message limit (PLAN.md 6.8)
+REPORT_MAX_WORDS = 350         # "one page"
 
 # --- Doc agent and RAG (PLAN.md 6.4) ---
 DOC_AGENT_MAX_TOOL_CALLS = 3   # doc_search calls per question

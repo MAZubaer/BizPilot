@@ -9,3 +9,4 @@ langchain-groq==1.2.1     # ChatGroq: Groq models with tool calling (data agent,
 langchain-google-genai==4.6.0  # ChatGoogleGenerativeAI: Gemini Flash-Lite fallback (M3)
 psycopg[binary]==3.3.10   # Neon Postgres (M4); binary build includes libpq
 google-genai==3.9.0       # Gemini embeddings for the policy RAG (M4)
+langgraph-checkpoint-postgres==3.3.0  # LangGraph memory: Postgres checkpointer on Neon (M5)
