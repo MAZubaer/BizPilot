@@ -12,7 +12,7 @@ from app.tools.common import ToolError
     ("5,00,000 * 2", 1_000_000),           # Indian grouping
     ("12,34,567.50 + 0.5", 1_234_568),
     ("1,000,000 / 4", 250_000),            # international grouping
-    ("5,00,000 * 15%", 75_000),            # percent
+    ("0.15 * 5,00,000", 75_000),           # percentages are written as decimals
     ("(7,00,000 - 5,00,000) / 5,00,000 * 100", 40),
     ("-3 + 5", 2),
     ("-(2 + 3)", -5),
@@ -46,6 +46,9 @@ ATTACKS = [
     ("(" * 30 + "1" + ")" * 30, "Too many nested"),
     ("999999999999 * 999999999999", "too large"),
     ("1; 2", "Character ';' is not allowed"),
+    ("15%", "Write percentages as decimals, e.g. 0.15 \\* 500000"),
+    ("5,00,000 * 15%", "Write percentages as decimals"),
+    ("10 % 3", "Write percentages as decimals"),
 ]
 
 

@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from app import config
+from app.periods import data_months, last_full_quarter
 
 SEED = 42
 
@@ -67,7 +68,7 @@ TEXTILES_EID_BOOST = {"2025-02": 1.45, "2025-03": 1.60, "2026-02": 1.50, "2026-0
 # P4: Tiles fall about 12% from the first to the last of the last 6 months.
 TILES_PRODUCT = 3
 TILES_DECLINE_PER_MONTH = 0.024  # factor 1.00, 0.976, ... 0.88 over 6 months
-FALLING_THRESHOLD_PCT = -5.0     # a product "is falling" if it lost more than 5% in the window
+FALLING_THRESHOLD_PCT = config.FALLING_THRESHOLD_PCT  # "falling" = lost more than 5% in the window
 
 ROW_NOISE = 0.04            # +/-4% random noise per sales row, so charts look natural
 REALISED_PRICE = (0.97, 1.02)  # discounts and price changes around the list price
@@ -148,23 +149,6 @@ CREATE TABLE purchase_orders (
   quotations_received INTEGER NOT NULL  -- number of vendor quotations collected
 );
 """
-
-
-# --------------------------------------------------------------------------------------
-# Dates
-# --------------------------------------------------------------------------------------
-def data_months() -> list[str]:
-    """All months from DATA_START_MONTH to the AS_OF_DATE month, as 'YYYY-MM'."""
-    end = config.AS_OF_DATE.strftime("%Y-%m")
-    return list(pd.period_range(config.DATA_START_MONTH, end, freq="M").strftime("%Y-%m"))
-
-
-def last_full_quarter(as_of: date) -> tuple[str, list[str]]:
-    """The quarter before the one containing as_of, e.g. 2026-11-30 -> ('2026-Q3', [Jul, Aug, Sep])."""
-    quarter = (as_of.month - 1) // 3 + 1
-    year, quarter = (as_of.year, quarter - 1) if quarter > 1 else (as_of.year - 1, 4)
-    first = 3 * (quarter - 1) + 1
-    return f"{year}-Q{quarter}", [f"{year}-{m:02d}" for m in range(first, first + 3)]
 
 
 # --------------------------------------------------------------------------------------

@@ -1,13 +1,14 @@
 """calculator tool: a tiny arithmetic parser. No eval/exec, so no code can ever run.
 
 Allowed: numbers (Indian 5,00,000 or international 500,000 grouping, decimals),
-+ - * / ( ) and % (percent: "15%" means 0.15, so "15% of X" is written "X * 15%").
++ - * / and ( ). Percentages must be written as decimals ("15% of X" is "0.15 * X"),
+so "%" is rejected with a message saying exactly that.
 Everything else (letters, names, function calls, attributes, **, //) is rejected.
 
 Grammar (recursive descent):
     expr    := term   (("+" | "-") term)*
     term    := factor (("*" | "/") factor)*
-    factor  := ("+" | "-") factor | primary "%"*
+    factor  := ("+" | "-") factor | primary
     primary := NUMBER | "(" expr ")"
 """
 
@@ -17,19 +18,22 @@ from decimal import Decimal, DecimalException, localcontext
 from app import config
 from app.tools.common import ToolError
 
-TOKEN_RE = re.compile(r"\s*(?:(?P<num>\d[\d,]*(?:\.\d+)?|\.\d+)|(?P<op>[-+*/()%]))")
+TOKEN_RE = re.compile(r"\s*(?:(?P<num>\d[\d,]*(?:\.\d+)?|\.\d+)|(?P<op>[-+*/()]))")
 NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 MAX_RESULT = Decimal("1e18")
+PERCENT_MESSAGE = "Write percentages as decimals, e.g. 0.15 * 500000"
 
 
 def calculate(expression: str) -> int | float:
     """Evaluate a simple arithmetic expression safely and return the number."""
     if not isinstance(expression, str) or not expression.strip():
-        raise ToolError("The expression is empty. Example: '5,00,000 * 15%'.")
+        raise ToolError("The expression is empty. Example: '0.15 * 5,00,000'.")
     if len(expression) > config.CALC_MAX_LENGTH:
         raise ToolError(f"The expression is too long (max {config.CALC_MAX_LENGTH} characters).")
     if "**" in expression:
-        raise ToolError("Powers (**) are not supported. Only + - * / ( ) and % are allowed.")
+        raise ToolError("Powers (**) are not supported. Only + - * / and ( ) are allowed.")
+    if "%" in expression:
+        raise ToolError(PERCENT_MESSAGE)
 
     with localcontext() as ctx:
         ctx.prec = 28
@@ -55,8 +59,8 @@ def _tokenize(text: str) -> list:
             name = NAME_RE.match(rest)
             if name:
                 raise ToolError(f"Names, functions and attributes are not allowed (found "
-                                f"'{name.group()}'). Use only numbers and + - * / ( ) %.")
-            raise ToolError(f"Character '{rest[0]}' is not allowed. Use only numbers and + - * / ( ) %.")
+                                f"'{name.group()}'). Use only numbers and + - * / ( ).")
+            raise ToolError(f"Character '{rest[0]}' is not allowed. Use only numbers and + - * / ( ).")
         if match.group("num"):
             tokens.append(_number(match.group("num")))
         else:
@@ -116,9 +120,6 @@ class _Parser:
             value = -value if sign == "-" else value
         else:
             value = self.primary()
-            while self.peek() == "%":
-                self.take()
-                value = value / 100
         self.depth -= 1
         return value
 

@@ -30,19 +30,44 @@ def test_compare_to_target_finds_khulna_building_materials_q3(truth):
 
 def test_compare_to_target_joins_on_month_division_and_region():
     """Each target must be matched once per month, not once per product (3 products/division)."""
-    result = analyse({"operation": "compare_to_target", "group_by": ["month"],
+    result = analyse({"operation": "compare_to_target",
                       "filters": {"division": "Building Materials", "region": "Khulna"},
                       "from_month": "2026-07", "to_month": "2026-09"})
-    by_sql = sql_query("""
-        SELECT t.month, t.target_revenue_bdt,
-               (SELECT SUM(s.revenue_bdt) FROM sales s JOIN products p ON p.id = s.product_id
-                WHERE s.month = t.month AND s.region_id = t.region_id
-                  AND p.division_id = t.division_id) AS actual
+    [by_sql] = sql_query("""
+        SELECT SUM(t.target_revenue_bdt) AS target,
+               SUM((SELECT SUM(s.revenue_bdt) FROM sales s JOIN products p ON p.id = s.product_id
+                    WHERE s.month = t.month AND s.region_id = t.region_id
+                      AND p.division_id = t.division_id)) AS actual
         FROM targets t WHERE t.division_id = 1 AND t.region_id = 3
-          AND t.month BETWEEN '2026-07' AND '2026-09' ORDER BY t.month""")["rows"]
-    rows = sorted(result["table"], key=lambda r: r["month"])
-    assert [r["target_bdt"] for r in rows] == [r["target_revenue_bdt"] for r in by_sql]
-    assert [r["revenue_bdt"] for r in rows] == [r["actual"] for r in by_sql]
+          AND t.month BETWEEN '2026-07' AND '2026-09'""")["rows"]
+    [row] = result["table"]
+    assert (row["target_bdt"], row["revenue_bdt"]) == (by_sql["target"], by_sql["actual"])
+
+
+@pytest.mark.parametrize("group_by", [["region"], ["month"], ["product"], ["division"], []])
+def test_compare_to_target_always_uses_division_and_region(group_by):
+    result = analyse({"operation": "compare_to_target", "group_by": group_by,
+                      "from_month": "2026-07", "to_month": "2026-09"})
+    assert result["row_count"] == 12 and result["columns"][:2] == ["division", "region"]
+    summary = result["summary"]
+    # The one pair below 100% comes first, in the table and in the summary.
+    assert (result["table"][0]["division"], result["table"][0]["region"]) == ("Building Materials", "Khulna")
+    assert "1 of 12 pairs below target: Building Materials / Khulna at 82.01% (17.99% short" in summary
+    assert ("replaced by division and region" in summary) == bool(group_by)
+    # Region totals only when grouped by region.
+    assert ("Region totals: Khulna at 94.20%" in summary) == (group_by == ["region"])
+
+
+@pytest.mark.parametrize("operation", ["trend", "growth_pct"])
+def test_trend_and_growth_default_to_full_data_period(truth, operation):
+    result = analyse({"operation": operation, "filters": {"division": "Consumer Goods"}})
+    assert (result["request"]["from_month"], result["request"]["to_month"]) == ("2025-01", "2026-11")
+    assert result["note"].startswith("No from_month or to_month given: used 2025-01 to 2026-11")
+    if operation == "trend":
+        assert "avg +1.49%/month" in result["summary"]
+    half = analyse({"operation": operation, "from_month": "2026-06"})
+    assert half["note"].startswith("No to_month given: used 2026-06 to 2026-11")
+    assert "note" not in analyse({"operation": operation, "from_month": "2026-06", "to_month": "2026-11"})
 
 
 def test_growth_pct_finds_tiles_falling(truth):
@@ -122,8 +147,9 @@ def test_source_sql_goes_through_the_sql_guard(source_sql, message):
 
 
 @pytest.mark.parametrize("request_, message", [
-    ({"operation": "growth_pct", "group_by": ["product"]}, "needs both from_month and to_month"),
-    ({"operation": "trend", "from_month": "2026-01"}, "needs both from_month and to_month"),
+    ({"operation": "trend", "source_sql": "SELECT amount_bdt AS revenue_bdt FROM purchase_orders"},
+     "Unknown column 'month'"),
+    ({"operation": "sum", "filters": {"month": "2026-07"}}, "set from_month and to_month"),
     ({"operation": "growth_pct", "from_month": "June 2026", "to_month": "2026-11"}, "YYYY-MM"),
     ({"operation": "sum", "from_month": "2026-13"}, "YYYY-MM"),
     ({"operation": "sum", "from_month": "2027-01"}, "Data covers 2025-01 to 2026-11"),
@@ -136,9 +162,21 @@ def test_source_sql_goes_through_the_sql_guard(source_sql, message):
     ({"operation": "rank"}, "rank needs group_by"),
     ({"operation": "compare_to_target", "metric": "units_sold"}, "only works with metric 'revenue_bdt'"),
     ({"operation": "compare_to_target", "filters": {"product": "Tiles"}}, "remove the product filter"),
-    ({"operation": "compare_to_target", "group_by": ["product"]}, "can only group by"),
     ({"operation": "sum", "metric": "__import__('os').system('dir')"}, "Unknown column"),
 ])
 def test_bad_requests_get_clear_errors(request_, message):
     with pytest.raises(ToolError, match=message):
         analyse(request_)
+
+
+def test_trend_summary_has_total_peak_low_and_flags_seasonal_series(truth):
+    textiles = analyse({"operation": "trend", "filters": {"division": "Textiles"},
+                        "from_month": "2026-01", "to_month": "2026-11"})["summary"]
+    monthly = {m: v for m, v in truth["P2_textiles_eid_peaks"]["monthly_revenue_bdt"].items()
+               if m.startswith("2026")}
+    peak, low = max(monthly, key=monthly.get), min(monthly, key=monthly.get)
+    assert f"total {sum(monthly.values()):,}" in textiles                  # 3,137,323,328
+    assert f"peak {peak} (" in textiles and f"lowest {low} (" in textiles and "first-to-last +1.30%" in textiles
+    assert "SEASONAL" in textiles and "report the first-to-last change" in textiles   # Eid peaks
+    steady = analyse({"operation": "trend", "filters": {"division": "Consumer Goods"}})["summary"]
+    assert "avg +1.49%/month" in steady and "SEASONAL" not in steady

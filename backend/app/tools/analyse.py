@@ -34,7 +34,8 @@ FROM targets t
 JOIN divisions d ON d.id = t.division_id
 JOIN regions r ON r.id = t.region_id
 """
-TARGET_KEYS = ["month", "division", "region"]
+TARGET_KEYS = ["month", "division", "region"]   # targets are set per month, division and region
+TARGET_PAIR = ["division", "region"]
 MONTH_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
 Operation = Literal["sum", "mean", "rank", "growth_pct", "trend", "compare_to_target"]
@@ -61,10 +62,10 @@ def analyse(request: AnalyseRequest | dict) -> dict:
     df = _load(req.source_sql or SALES_VIEW_SQL)
     _check_columns(df, [req.metric, *req.group_by], numeric=req.metric)
     df = _apply_filters(df, req.filters)
-    df = _apply_month_range(df, req)
+    df, note = _apply_month_range(df, req)
 
     table, summary = OPERATIONS[req.operation](df, req)
-    return {
+    result = {
         "operation": req.operation,
         "request": req.model_dump(exclude_none=True, exclude={"source_sql"}),
         "columns": list(table.columns),
@@ -73,6 +74,9 @@ def analyse(request: AnalyseRequest | dict) -> dict:
         "summary": summary,
         "llm_view": llm_view(table),
     }
+    if note:
+        result["note"] = note
+    return result
 
 
 # ----------------------------------------------------------------------------- loading & checks
@@ -98,6 +102,8 @@ def _check_columns(df: pd.DataFrame, columns: list[str], numeric: str | None = N
 def _apply_filters(df: pd.DataFrame, filters: dict) -> pd.DataFrame:
     """Keep rows where each column equals one of the given values (case-insensitive)."""
     for col, wanted in filters.items():
+        if col == "month":  # periods go through from_month/to_month so every operation sees whole months
+            raise ToolError("Do not filter on month; set from_month and to_month ('YYYY-MM') instead.")
         _check_columns(df, [col])
         values = wanted if isinstance(wanted, list) else [wanted]
         mask = df[col].astype(str).str.lower().isin([str(v).lower() for v in values])
@@ -108,24 +114,30 @@ def _apply_filters(df: pd.DataFrame, filters: dict) -> pd.DataFrame:
     return df
 
 
-def _apply_month_range(df: pd.DataFrame, req: AnalyseRequest) -> pd.DataFrame:
-    if req.operation in ("growth_pct", "trend") and not (req.from_month and req.to_month):
-        raise ToolError(f"{req.operation} needs both from_month and to_month ('YYYY-MM').")
-    if not (req.from_month or req.to_month):
-        return df
+def _apply_month_range(df: pd.DataFrame, req: AnalyseRequest) -> tuple[pd.DataFrame, str | None]:
+    """Keep from_month..to_month. trend and growth_pct default to the full data period (with a note)."""
+    needs_period = req.operation in ("growth_pct", "trend")
+    if not (needs_period or req.from_month or req.to_month):
+        return df, None
     _check_columns(df, ["month"])
     for name in ("from_month", "to_month"):
         value = getattr(req, name)
         if value is not None and not MONTH_RE.match(value):
             raise ToolError(f"{name} must look like 'YYYY-MM' (e.g. '2026-06'), got '{value}'.")
     first, last = df.month.min(), df.month.max()
+    note = None
+    if needs_period and not (req.from_month and req.to_month):
+        missing = [name for name in ("from_month", "to_month") if not getattr(req, name)]
+        req.from_month, req.to_month = req.from_month or first, req.to_month or last
+        note = (f"No {' or '.join(missing)} given: used {req.from_month} to {req.to_month} "
+                f"(the data covers {first} to {last}).")
     start, end = req.from_month or first, req.to_month or last
     for value in (start, end):
         if not first <= value <= last:
             raise ToolError(f"No data for {value}. Data covers {first} to {last}.")
     if start > end:
         raise ToolError(f"from_month {start} is after to_month {end}.")
-    return df[(df.month >= start) & (df.month <= end)]
+    return df[(df.month >= start) & (df.month <= end)], note
 
 
 def _total(df: pd.DataFrame, group_by: list[str], metric: str, how: str = "sum") -> pd.DataFrame:
@@ -200,30 +212,57 @@ def op_trend(df, req):
         table.columns.name = None
     else:
         table = monthly[["month", req.metric]]
-    parts = []
-    for col in table.columns[1:]:
-        series = table[col].to_numpy(dtype=float)
-        change = (series[-1] / series[0] - 1) * 100 if series[0] else float("nan")
-        part = f"{col} {change:+.2f}%"
-        if len(series) > 2 and (series > 0).all():  # average monthly growth from a log-linear fit
-            slope = np.polyfit(np.arange(len(series)), np.log(series), 1)[0]
-            part += f" (avg {(math.exp(slope) - 1) * 100:+.2f}%/month)"
-        parts.append(part)
+    parts = [_series_summary(str(col), table["month"], table[col]) for col in table.columns[1:]]
     summary = f"{req.metric} trend {req.from_month} -> {req.to_month}: " + "; ".join(parts) + "."
     return table, summary
 
 
+def _series_summary(name: str, months: pd.Series, values: pd.Series) -> str:
+    """Total, first-to-last change, average monthly growth, peak and lowest month of one series.
+    A series whose peak is far above its median month is flagged as seasonal: there the log-linear
+    'avg %/month' is pulled around by the peak, and first-to-last is the better measure."""
+    s = values.to_numpy(dtype=float)
+    peak, low = int(s.argmax()), int(s.argmin())
+    text = f"{name}: total {s.sum():,.0f}"
+    if s[0]:
+        text += f", first-to-last {(s[-1] / s[0] - 1) * 100:+.2f}%"
+    if len(s) > 2 and (s > 0).all():  # average monthly growth from a log-linear fit
+        slope = np.polyfit(np.arange(len(s)), np.log(s), 1)[0]
+        text += f", avg {(math.exp(slope) - 1) * 100:+.2f}%/month"
+    text += f", peak {months.iloc[peak]} ({s[peak]:,.0f}), lowest {months.iloc[low]} ({s[low]:,.0f})"
+    median = float(np.median(s))
+    peak_above_median = (s[peak] / median - 1) * 100 if median > 0 else 0.0
+    if peak_above_median > config.TREND_SEASONAL_PEAK_PCT:
+        text += (f". SEASONAL: the peak is {peak_above_median:.0f}% above the median month, so avg %/month "
+                 "is distorted; report the first-to-last change instead")
+    return text
+
+
+def _attainment(table: pd.DataFrame, metric: str) -> pd.DataFrame:
+    """Add attainment_pct, gap_bdt, shortfall_pct and met_target, lowest attainment first."""
+    ratio = table[metric] / table.target_bdt
+    table["attainment_pct"] = (ratio * 100).round(2)
+    table["gap_bdt"] = (table[metric] - table.target_bdt).round(0)
+    table["shortfall_pct"] = ((1 - ratio) * 100).clip(lower=0).round(2)
+    table["met_target"] = table[metric] >= table.target_bdt
+    return table.sort_values("attainment_pct").reset_index(drop=True)
+
+
+def _vs_target(row, keys: list[str]) -> str:
+    status = (f"{row.shortfall_pct:.2f}% short, {_crore(-row.gap_bdt)} below target" if not row.met_target
+              else "met target")
+    return f"{_label(row, keys)} at {row.attainment_pct:.2f}% ({status})"
+
+
 def op_compare_to_target(df, req):
-    """Actual revenue vs targets, joined on month + division + region."""
+    """Actual revenue vs targets, always per division x region (the level where targets are set),
+    whatever group_by was asked for. Region totals are added to the summary when grouped by region."""
     if req.metric != "revenue_bdt":
         raise ToolError("compare_to_target only works with metric 'revenue_bdt' (targets are revenue).")
     if "product" in req.filters:
         raise ToolError("compare_to_target compares whole divisions with division targets; "
                         "remove the product filter.")
     _check_columns(df, TARGET_KEYS)
-    group_by = req.group_by or ["division", "region"]
-    if not set(group_by) <= set(TARGET_KEYS):
-        raise ToolError(f"compare_to_target can only group by {TARGET_KEYS}.")
 
     # Sum sales up to the target grain FIRST, so each target row is matched exactly once.
     actual = df.groupby(TARGET_KEYS, as_index=False)[req.metric].sum()
@@ -231,25 +270,25 @@ def op_compare_to_target(df, req):
     merged = actual.merge(targets, on=TARGET_KEYS, how="inner", validate="one_to_one")
     if merged.empty:
         raise ToolError("No targets match these rows (targets exist per month, division and region).")
-
-    table = merged.groupby(group_by, as_index=False)[[req.metric, "target_bdt"]].sum()
-    ratio = table[req.metric] / table.target_bdt
-    table["attainment_pct"] = (ratio * 100).round(2)
-    table["gap_bdt"] = (table[req.metric] - table.target_bdt).round(0)
-    table["shortfall_pct"] = ((1 - ratio) * 100).clip(lower=0).round(2)
-    table["met_target"] = table[req.metric] >= table.target_bdt
-    table = table.sort_values("attainment_pct").reset_index(drop=True)
+    sums = [req.metric, "target_bdt"]
+    table = _attainment(merged.groupby(TARGET_PAIR, as_index=False)[sums].sum(), req.metric)
 
     period = f"{req.from_month or df.month.min()} to {req.to_month or df.month.max()}"
+    parts = [f"Compared per division and region, where targets are set ({period})."]
+    if req.group_by and set(req.group_by) != set(TARGET_PAIR):
+        parts.append(f"(Requested group_by {req.group_by} was replaced by division and region.)")
     missed = table[~table.met_target]
     if missed.empty:
-        summary = f"All {len(table)} groups met their target ({period})."
-    else:
-        details = ", ".join(
-            f"{_label(r, group_by)} at {r.attainment_pct:.2f}% ({r.shortfall_pct:.2f}% short, "
-            f"{_crore(-r.gap_bdt)} below target)" for _, r in missed.iterrows())
-        summary = f"{len(missed)} of {len(table)} groups missed target ({period}): {details}."
-    return table, summary
+        parts.append(f"All {len(table)} pairs met their target.")
+    else:  # every pair below 100% first
+        parts.append(f"{len(missed)} of {len(table)} pairs below target: "
+                     + "; ".join(_vs_target(r, TARGET_PAIR) for _, r in missed.iterrows()) + ".")
+        if len(missed) < len(table):
+            parts.append(f"The other {len(table) - len(missed)} pairs met target.")
+    if "region" in req.group_by and "division" not in req.group_by:
+        regions = _attainment(table.groupby("region", as_index=False)[sums].sum(), req.metric)
+        parts.append("Region totals: " + "; ".join(_vs_target(r, ["region"]) for _, r in regions.iterrows()) + ".")
+    return table, " ".join(parts)
 
 
 OPERATIONS = {"sum": op_sum, "mean": op_mean, "rank": op_rank, "growth_pct": op_growth_pct,

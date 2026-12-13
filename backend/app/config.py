@@ -22,13 +22,29 @@ SUPERVISOR_MODEL = "openai/gpt-oss-20b"   # planning / routing
 AGENT_MODEL = "openai/gpt-oss-120b"       # data agent and report agent
 
 # --- Fallback LLM and embeddings (Google AI Studio) ---
-FALLBACK_MODEL = "gemini-2.5-flash-lite"  # TODO(M5): confirm the exact id in AI Studio
+# gemini-2.5-flash-lite is closed to new projects (AI Studio models page, Dec 2026).
+FALLBACK_MODEL = "gemini-3.5-flash-lite"
 EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIM = 768
 
+# --- Model per role (PLAN.md 6.3). Fallback order: role model -> other Groq model -> Gemini ---
+ROLE_MODELS = {"routing": SUPERVISOR_MODEL, "data": AGENT_MODEL, "report": AGENT_MODEL}
+ROLE_TEMPERATURE = {"routing": 0.0, "data": 0.1, "report": 0.4}
+ROLE_MAX_TOKENS = {"routing": 1024, "data": 2048, "report": 3000}  # includes reasoning tokens
+GROQ_REASONING_EFFORT = "low"  # gpt-oss: low / medium / high; low keeps tokens down
+
 # --- LLM call limits ---
 LLM_TIMEOUT_S = 30
+LLM_RETRIES = 1                # one retry on timeouts / server errors (not on 429)
+LLM_RETRY_DELAY_S = 1.5
+LLM_CALL_LOG_SIZE = 500        # in-memory call records (Neon tracing comes in M6)
 LLM_MAX_ROWS = 30              # rows of any tool result sent to the LLM (full rows go to the UI)
+
+# --- Data agent ---
+DATA_AGENT_MAX_TOOL_CALLS = 4  # per question (PLAN.md 6.1)
+DATA_AGENT_MAX_MODEL_CALLS = 8 # safety stop; normal worst case is 7: 4 tool turns, answer, repair (+1 tool), answer
+FALLING_THRESHOLD_PCT = -5.0   # "falling" = lost more than 5% from first to last month of a window
+TREND_SEASONAL_PEAK_PCT = 25.0 # trend: peak month this far above the median month = seasonal
 
 # --- Tool limits (PLAN.md 6.2 and 6.8) ---
 SQL_MAX_ROWS = 200             # rows returned by sql_query (LIMIT added if missing)
