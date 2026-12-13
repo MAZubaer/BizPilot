@@ -18,7 +18,7 @@ GROUND_TRUTH_PATH = DATA_DIR / "ground_truth.json"
 POLICIES_DIR = DATA_DIR / "policies"
 
 # --- LLM models (Groq) ---
-SUPERVISOR_MODEL = "openai/gpt-oss-20b"   # planning / routing
+SUPERVISOR_MODEL = "openai/gpt-oss-20b"   # planning / routing and the doc agent
 AGENT_MODEL = "openai/gpt-oss-120b"       # data agent and report agent
 
 # --- Fallback LLM and embeddings (Google AI Studio) ---
@@ -28,9 +28,10 @@ EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIM = 768
 
 # --- Model per role (PLAN.md 6.3). Fallback order: role model -> other Groq model -> Gemini ---
-ROLE_MODELS = {"routing": SUPERVISOR_MODEL, "data": AGENT_MODEL, "report": AGENT_MODEL}
-ROLE_TEMPERATURE = {"routing": 0.0, "data": 0.1, "report": 0.4}
-ROLE_MAX_TOKENS = {"routing": 1024, "data": 2048, "report": 3000}  # includes reasoning tokens
+ROLE_MODELS = {"routing": SUPERVISOR_MODEL, "data": AGENT_MODEL, "doc": SUPERVISOR_MODEL,
+               "report": AGENT_MODEL}
+ROLE_TEMPERATURE = {"routing": 0.0, "data": 0.1, "doc": 0.1, "report": 0.4}
+ROLE_MAX_TOKENS = {"routing": 1024, "data": 2048, "doc": 1536, "report": 3000}  # incl. reasoning
 GROQ_REASONING_EFFORT = "low"  # gpt-oss: low / medium / high; low keeps tokens down
 
 # --- LLM call limits ---
@@ -45,6 +46,16 @@ DATA_AGENT_MAX_TOOL_CALLS = 4  # per question (PLAN.md 6.1)
 DATA_AGENT_MAX_MODEL_CALLS = 8 # safety stop; normal worst case is 7: 4 tool turns, answer, repair (+1 tool), answer
 FALLING_THRESHOLD_PCT = -5.0   # "falling" = lost more than 5% from first to last month of a window
 TREND_SEASONAL_PEAK_PCT = 25.0 # trend: peak month this far above the median month = seasonal
+
+# --- Doc agent and RAG (PLAN.md 6.4) ---
+DOC_AGENT_MAX_TOOL_CALLS = 3   # doc_search calls per question
+DOC_AGENT_MAX_MODEL_CALLS = 6  # safety stop: 3 searches, answer, repair (+1 search), answer
+DOC_CHUNK_MAX_WORDS = 300      # longer sections are split into 3.2a, 3.2b, ...
+DOC_SNIPPET_CHARS = 200        # snippet length in `sources` for the UI
+DOC_QUERY_MAX_LENGTH = 500     # characters in a doc_search query
+EMBED_BATCH_SIZE = 50          # texts per Gemini embedding request
+EMBED_TIMEOUT_S = 30
+NEON_CONNECT_TIMEOUT_S = 10
 
 # --- Tool limits (PLAN.md 6.2 and 6.8) ---
 SQL_MAX_ROWS = 200             # rows returned by sql_query (LIMIT added if missing)

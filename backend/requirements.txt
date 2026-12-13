@@ -7,3 +7,5 @@ groq==1.7.0
 sqlglot==30.40.0          # SQL guard: parse and allow a single SELECT only
 langchain-groq==1.2.1     # ChatGroq: Groq models with tool calling (data agent, M3)
 langchain-google-genai==4.6.0  # ChatGoogleGenerativeAI: Gemini Flash-Lite fallback (M3)
+psycopg[binary]==3.3.10   # Neon Postgres (M4); binary build includes libpq
+google-genai==3.9.0       # Gemini embeddings for the policy RAG (M4)

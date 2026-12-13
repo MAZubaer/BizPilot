@@ -120,7 +120,9 @@ def main() -> int:
         for c in out["charts"]:
             print(f"  chart: {c['type']} '{c.get('title', '')}' with {len(c['data'])} points")
         print(f"  numbers: {len(out['numbers_used'])} found, unverified: {unverified or 'none'}; "
-              f"repair turn: {'yes' if out['repair_attempted'] else 'no'}")
+              f"repair turn: {'flagged ' + str(out['repair']['flagged_numbers']) if out['repair'] else 'no'}")
+        if out["repair"]:
+            print("  draft before repair:", out["repair"]["draft"])
         for c in usage["llm_calls"]:
             print(f"  llm {c['model']} ok={c['ok']} in={c['tokens_in']} (cached {c['tokens_cached']}) out={c['tokens_out']} "
                   f"{c['latency_ms']} ms{'  ' + c['error'] if c['error'] else ''}")
@@ -135,7 +137,7 @@ def main() -> int:
         totals["latency_ms"] += usage["latency_ms"]
         totals["llm_calls"] += len(usage["llm_calls"])
         totals["tool_calls"] += len(out["tool_calls"])
-        totals["repairs"] += out["repair_attempted"]
+        totals["repairs"] += out["repair"] is not None
 
     print("\n=== Totals")
     print(f"passed {totals['passed']}/{len(questions)}; tokens {totals['tokens_in']} in "

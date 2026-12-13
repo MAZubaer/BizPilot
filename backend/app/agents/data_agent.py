@@ -156,8 +156,7 @@ class DataAgentState(TypedDict):
     tool_log: Annotated[list[dict], operator.add]
     llm_calls: Annotated[list[dict], operator.add]
     tool_limit: int        # DATA_AGENT_MAX_TOOL_CALLS; the repair turn allows one more call
-    repaired: bool         # the one repair turn has been used
-    draft_answer: str      # the answer before the repair turn (kept if the repair call fails)
+    repair: dict | None    # {draft, flagged_numbers} once the one repair turn has run
     error: str | None
 
 
@@ -224,11 +223,11 @@ def check_answer(state: DataAgentState) -> dict:
     """Numbers guardrail: one repair turn if the answer has numbers that no tool returned."""
     answer = state["messages"][-1].text
     unverified = _unverified(answer, state["results"])
-    if (not unverified or state["repaired"]
+    if (not unverified or state["repair"]
             or state["model_calls"] >= config.DATA_AGENT_MAX_MODEL_CALLS):
         return {}
     note = REPAIR_NOTE.format(numbers=", ".join(unverified))
-    return {"messages": [HumanMessage(note)], "repaired": True, "draft_answer": answer,
+    return {"messages": [HumanMessage(note)], "repair": {"draft": answer, "flagged_numbers": unverified},
             "tool_limit": state["tool_calls_used"] + 1}
 
 
@@ -263,40 +262,30 @@ GRAPH = build_graph()
 
 def run_data_agent(question: str, history: list[BaseMessage] | None = None) -> dict:
     """Answer one data question. Returns answer_text, numbers_used, unverified_numbers,
-    repair_attempted, charts, tool_calls, usage and error."""
+    repair ({draft, flagged_numbers} or None), charts, tool_calls, usage and error."""
     start = time.perf_counter()
     state = GRAPH.invoke(
         {"messages": [*(history or []), HumanMessage(question)], "tool_calls_used": 0,
          "model_calls": 0, "results": {}, "charts": [], "tool_log": [], "llm_calls": [],
-         "tool_limit": config.DATA_AGENT_MAX_TOOL_CALLS, "repaired": False, "draft_answer": "",
+         "tool_limit": config.DATA_AGENT_MAX_TOOL_CALLS, "repair": None,
          "error": None},
         {"recursion_limit": 4 * config.DATA_AGENT_MAX_MODEL_CALLS},
     )
     final = state["messages"][-1]
     answer = final.text if isinstance(final, AIMessage) and not final.tool_calls else ""
-    if state["draft_answer"] and (state["error"] or not answer.strip()):
-        answer = state["draft_answer"]  # the repair turn failed: keep the first answer
+    if state["repair"] and (state["error"] or not answer.strip()):
+        answer = state["repair"]["draft"]  # the repair turn failed: keep the first answer
     if not answer.strip():
         answer = "I could not finish this analysis within the tool-call limit. Please ask a narrower question."
-    calls = state["llm_calls"]
-    ok_calls = [c for c in calls if c["ok"]]
     numbers = check_numbers(answer, state["results"])
     return {
         "answer_text": answer.strip(),
         "numbers_used": numbers,
         "unverified_numbers": [n["text"] for n in numbers if not n["verified"]],  # for the UI to flag
-        "repair_attempted": state["repaired"],
+        "repair": state["repair"],  # None, or {draft, flagged_numbers} when a repair turn ran
         "charts": state["charts"],
         "tool_calls": state["tool_log"],
-        "usage": {
-            "llm_calls": calls,
-            "models": sorted({c["model"] for c in ok_calls}),
-            "failed_llm_attempts": sum(1 for c in calls if not c["ok"]),
-            "tokens_in": sum(c["tokens_in"] for c in calls),
-            "tokens_out": sum(c["tokens_out"] for c in calls),
-            "tokens_cached": sum(c["tokens_cached"] for c in calls),  # included in tokens_in
-            "total_tokens": sum(c["tokens_in"] + c["tokens_out"] for c in calls),
-            "latency_ms": round((time.perf_counter() - start) * 1000),
-        },
+        "usage": {**llm.usage_summary(state["llm_calls"]),
+                  "latency_ms": round((time.perf_counter() - start) * 1000)},
         "error": state["error"],
     }

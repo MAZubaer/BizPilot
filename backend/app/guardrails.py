@@ -71,3 +71,59 @@ def check_numbers(answer: str, results: dict) -> list[dict]:
         checked.append({"text": number["text"], "value": round(number["value"], 4),
                         "verified": source is not None, "source": source})
     return checked
+
+
+# ----------------------------------------------------------------------------- citations (M4)
+# "every cited section must be among the retrieved results". A citation looks like
+# "Procurement Policy, Section 3.1" (or "§3.1", "Sections 3.1 and 3.2"). A citation is verified
+# when doc_search returned that section, a split part of it (3.1a) or, for "Section 3", any 3.x.
+
+_SECTION_NUM = r"\d+(?:\.\d+)*[a-z]?"
+_CITATION_RE = re.compile(
+    rf"(?:(?P<doc>(?:[A-Z][\w&-]*\s+(?:(?:and|&|of)\s+)?)*?[A-Z][\w&-]*\s+Policy)\s*[,(:–-]?\s*)?"
+    rf"(?:Sections?|Sec\.|§)\s*(?P<nums>{_SECTION_NUM}(?:\s*(?:,|and|&|or)\s*{_SECTION_NUM})*)")
+
+
+_LEADING_WORDS_RE = re.compile(r"^(?:(?:See|In|Per|Under|The|Our|Also|As|According|From|And|This|That)\s+)+")
+
+
+def _clean_doc_name(doc: str | None, known_docs: list[str]) -> str | None:
+    """'See Procurement Policy' -> 'Procurement Policy' (a known name, or minus filler words)."""
+    if not doc:
+        return None
+    for name in sorted(known_docs, key=len, reverse=True):
+        if doc.lower().endswith(name.lower()):
+            return name
+    return _LEADING_WORDS_RE.sub("", doc)
+
+
+def extract_citations(text: str, known_docs: list[str] | None = None) -> list[dict]:
+    """Citations in an answer, in order, without duplicates: [{text, doc_name|None, section}]."""
+    found, seen = [], set()
+    for match in _CITATION_RE.finditer(text):
+        doc = _clean_doc_name(match["doc"], known_docs or [])
+        for section in re.findall(_SECTION_NUM, match["nums"]):
+            key = ((doc or "").lower(), section)
+            if key not in seen:
+                seen.add(key)
+                label = f"{doc}, Section {section}" if doc else f"Section {section}"
+                found.append({"text": label, "doc_name": doc, "section": section})
+    return found
+
+
+def section_matches(cited: str, retrieved: str) -> bool:
+    """'3.1' matches 3.1 and its parts 3.1a/3.1b; '3' matches any 3.x. '3.1' never matches 3.10."""
+    base = re.sub(r"[a-z]$", "", retrieved)
+    return cited in (retrieved, base) or base.startswith(cited + ".")
+
+
+def matching_hits(citation: dict, hits: list[dict]) -> list[dict]:
+    doc = (citation["doc_name"] or "").lower()
+    return [h for h in hits if (not doc or h["doc_name"].lower() == doc)
+            and section_matches(citation["section"], h["section"])]
+
+
+def check_citations(answer: str, hits: list[dict]) -> list[dict]:
+    """For each citation in the answer: was that section among the retrieved hits?"""
+    known = sorted({h["doc_name"] for h in hits})
+    return [{**c, "verified": bool(matching_hits(c, hits))} for c in extract_citations(answer, known)]

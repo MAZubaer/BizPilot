@@ -1,6 +1,9 @@
 """Tests for the 'numbers must come from tool results' check."""
 
-from app.guardrails import check_numbers, extract_numbers
+import pytest
+
+from app.guardrails import (check_citations, check_numbers, extract_citations, extract_numbers,
+                            section_matches)
 
 
 def values(text):
@@ -28,3 +31,43 @@ def test_rounded_numbers_match_tool_values():
 
 def test_time_spans_are_not_checked():
     assert values("Over the last 6 months, 11 months in a row, 2 quarters; 6 products grew 3%.") == [6, 3]
+
+
+# ----------------------------------------------------------------------------- citations (M4)
+
+
+HITS = [{"doc_name": "Procurement Policy", "section": "3.1"},
+        {"doc_name": "Procurement Policy", "section": "4.1a"},
+        {"doc_name": "Leave Policy", "section": "5.1"}]
+
+
+def test_extracts_citations_in_the_required_and_common_forms():
+    text = ("A Director approves it (Procurement Policy, Section 3.1). See Procurement Policy "
+            "Sections 4.1 and 4.4, Travel and Expense Policy §3.1, and Section 5.")
+    assert [c["text"] for c in extract_citations(text)] == [
+        "Procurement Policy, Section 3.1", "Procurement Policy, Section 4.1",
+        "Procurement Policy, Section 4.4", "Travel and Expense Policy, Section 3.1", "Section 5"]
+    assert extract_citations("Employees get 14 days (Leave Policy, Section 5.1). "
+                             "(Leave Policy, Section 5.1)") == [
+        {"text": "Leave Policy, Section 5.1", "doc_name": "Leave Policy", "section": "5.1"}]  # no duplicates
+
+
+@pytest.mark.parametrize("cited, retrieved, ok", [
+    ("3.1", "3.1", True), ("3.1", "3.1a", True), ("3", "3.1", True), ("3.1a", "3.1a", True),
+    ("3.1", "3.10", False), ("3.1a", "3.1b", False), ("3.1", "3.2", False), ("31", "3.1", False)])
+def test_section_matching(cited, retrieved, ok):
+    assert section_matches(cited, retrieved) is ok
+
+
+def test_citations_must_be_among_retrieved_sections():
+    answer = ("Director (Procurement Policy, Section 3.1); three quotations (Procurement Policy, "
+              "Section 4.1); 14 days (Leave Policy, Section 5.1); hotel (Travel and Expense Policy, "
+              "Section 4.1); remote work (Remote Work Policy, Section 2); Section 3.")
+    assert [(c["text"], c["verified"]) for c in check_citations(answer, HITS)] == [
+        ("Procurement Policy, Section 3.1", True),
+        ("Procurement Policy, Section 4.1", True),           # 4.1a was retrieved
+        ("Leave Policy, Section 5.1", True),
+        ("Travel and Expense Policy, Section 4.1", False),   # never retrieved
+        ("Remote Work Policy, Section 2", False),            # invented document
+        ("Section 3", True)]                                 # no doc name: any retrieved 3.x
+    assert check_citations("The policy documents do not cover this.", HITS) == []

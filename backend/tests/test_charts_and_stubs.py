@@ -1,11 +1,10 @@
-"""Tests for chart_spec, and for the doc_search / save_report_draft stubs (built in M4/M5)."""
+"""Tests for chart_spec, and for the save_report_draft stub (built in M5). doc_search: test_doc_search.py."""
 
 import pytest
 
 from app.tools.analyse import analyse
 from app.tools.charts import chart_spec
 from app.tools.common import ToolError
-from app.tools.doc_search import doc_search
 from app.tools.reports import save_report_draft
 
 ROWS = [{"region": "Dhaka", "revenue_bdt": 10.0, "units": 3},
@@ -49,8 +48,6 @@ def test_chart_errors(args, message):
         chart_spec(*args)
 
 
-def test_doc_search_and_reports_are_not_built_yet():
-    with pytest.raises(NotImplementedError, match="M4"):
-        doc_search("Who approves a purchase of 7 lakh taka?")
+def test_reports_are_not_built_yet():
     with pytest.raises(NotImplementedError, match="M5"):
         save_report_draft("session-1", "Q3 review", "# Report")

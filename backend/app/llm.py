@@ -20,7 +20,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 
 from app import config
 
-Role = Literal["routing", "data", "report"]
+Role = Literal["routing", "data", "doc", "report"]
 
 
 class LLMUnavailableError(RuntimeError):
@@ -147,3 +147,16 @@ def invoke_llm(role: Role, messages: Sequence[BaseMessage], tools: list | None =
 
 def records_as_dicts(calls: list[CallRecord]) -> list[dict]:
     return [asdict(c) for c in calls]
+
+
+def usage_summary(calls: list[dict]) -> dict:
+    """Totals over call records (as dicts) for an agent's `usage` output."""
+    return {
+        "llm_calls": calls,
+        "models": sorted({c["model"] for c in calls if c["ok"]}),
+        "failed_llm_attempts": sum(1 for c in calls if not c["ok"]),
+        "tokens_in": sum(c["tokens_in"] for c in calls),
+        "tokens_out": sum(c["tokens_out"] for c in calls),
+        "tokens_cached": sum(c["tokens_cached"] for c in calls),  # included in tokens_in
+        "total_tokens": sum(c["tokens_in"] + c["tokens_out"] for c in calls),
+    }

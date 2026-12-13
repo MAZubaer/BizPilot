@@ -63,7 +63,7 @@ def test_analyse_call_is_dispatched_and_answer_numbers_are_checked(fake_llm):
 
     checked = {n["text"]: n["verified"] for n in out["numbers_used"]}
     assert checked == {"82.01%": True, "17.99%": True, "4.04 crore": True}
-    assert out["unverified_numbers"] == [] and out["repair_attempted"] is False  # no repair turn
+    assert out["unverified_numbers"] == [] and out["repair"] is None  # no repair turn
     assert out["usage"]["total_tokens"] == 2 * 1050 and out["usage"]["models"] == ["openai/gpt-oss-120b"]
     assert fake.seen[0]["role"] == "data" and fake.seen[0]["tools"] is data_agent.TOOLS
 
@@ -83,7 +83,8 @@ def test_repair_turn_fixes_unverified_numbers(fake_llm):
     assert "not in any tool result: 5.5 crore, 99.5%" in repair.content     # lists only the bad ones
     assert fake.seen[2]["tools"] is data_agent.TOOLS                        # one more tool call allowed
     assert out["answer_text"] == GOOD_ANSWER
-    assert out["unverified_numbers"] == [] and out["repair_attempted"] is True
+    assert out["unverified_numbers"] == []
+    assert out["repair"] == {"draft": BAD_ANSWER, "flagged_numbers": ["5.5 crore", "99.5%"]}
     assert len(fake.seen) == 3                                              # exactly one repair turn
 
 
@@ -94,7 +95,8 @@ def test_repair_turn_may_make_one_extra_tool_call_after_the_limit(fake_llm):
     out = run_data_agent("q")
     assert [c["ok"] for c in out["tool_calls"]] == [True] * 5                # 4 + the repair's extra call
     assert out["tool_calls"][-1]["result"]["result"] == 42
-    assert out["unverified_numbers"] == [] and out["repair_attempted"]
+    assert out["unverified_numbers"] == []
+    assert out["repair"] == {"draft": "The answer is 42.", "flagged_numbers": ["42"]}
     assert fake.seen[-1]["tools"] is None                                   # extra call used: no more tools
 
 
@@ -104,6 +106,7 @@ def test_numbers_still_unverified_after_repair_are_returned(fake_llm):
     assert len(fake.seen) == 3                                              # no second repair turn
     assert out["answer_text"] == BAD_ANSWER                                 # answer kept...
     assert out["unverified_numbers"] == ["5.5 crore", "99.5%"]              # ...with numbers to flag
+    assert out["repair"]["flagged_numbers"] == ["5.5 crore", "99.5%"]
 
 
 def test_failed_repair_call_keeps_the_first_answer(fake_llm):
