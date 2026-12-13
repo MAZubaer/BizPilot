@@ -270,7 +270,8 @@ def build_output(session_id: str, state: dict, interrupts, latency_ms: int) -> d
         "steps": [{"index": s["index"], "agent": s["agent"], "question": s["question"], "ok": s["ok"],
                    "answer_text": s["answer_text"], "error": s["error"],
                    "unverified_numbers": s["unverified_numbers"],
-                   "unverified_citations": s["unverified_citations"], "usage": _compact(s["usage"]),
+                   "unverified_citations": s["unverified_citations"], "repair": s["repair"],
+                   "usage": _compact(s["usage"]),
                    "retrieved": [{k: h[k] for k in ("doc_name", "section", "title", "referenced_by") if k in h}
                                  for h in s["hits"]]}
                   for s in steps],

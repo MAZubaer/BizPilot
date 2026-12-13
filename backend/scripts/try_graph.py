@@ -50,9 +50,9 @@ def check_trend_chart(out, division, region):
 
 
 def po_ids(text: str) -> set[int]:
-    """PO numbers named in a text: '#61', 'PO 61', 'POs 61, 113 and 169', 'purchase orders 81 and 152'."""
+    """PO numbers named in a text: '#61', 'PO 61', 'ID 61', 'POs 61, 113 and 169', 'purchase orders 81 and 152'."""
     ids = set(map(int, re.findall(r"#\s*(\d{1,3})\b", text)))
-    for m in re.finditer(r"\b(?:POs?|purchase orders?)\b[\s#:]*((?:#?\d{1,3}\b(?:\s*(?:,|and|&|or))*\s*)+)", text, re.I):
+    for m in re.finditer(r"\b(?:POs?|IDs?|purchase orders?)\b[\s#:]*((?:#?\d{1,3}\b(?:\s*(?:,|and|&|or))*\s*)+)", text, re.I):
         ids |= set(map(int, re.findall(r"\d{1,3}", m.group(1))))
     return ids
 
@@ -119,6 +119,9 @@ def print_output(out):
     for s in out["steps"]:
         print(f"  step {s['index']} [{s['agent']}] ok={s['ok']} | {fmt_usage(s['usage'])}")
         print(f"    answer: {short(s['answer_text'] or s['error'], 4000)}")
+        if s.get("repair"):
+            flagged = s["repair"].get("flagged_numbers") or s["repair"].get("flagged_citations")
+            print(f"    REPAIR TURN used: flagged {flagged}; first draft: {short(s['repair']['draft'], 600)}")
         if s.get("retrieved"):
             print(f"    retrieved: {[h['section'] + (' (via ' + h['referenced_by'] + ')' if h.get('referenced_by') else '') for h in s['retrieved']]}")
         if s["unverified_numbers"] or s["unverified_citations"]:
