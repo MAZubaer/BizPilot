@@ -17,33 +17,53 @@ DB_PATH = DATA_DIR / "nobo.db"
 GROUND_TRUTH_PATH = DATA_DIR / "ground_truth.json"
 POLICIES_DIR = DATA_DIR / "policies"
 
-# --- LLM models (Groq) ---
+# --- LLM models ---
+# Groq (GROQ_API_KEY). Free tier: each model has its own 8K tokens/minute and 200K tokens/day.
 SUPERVISOR_MODEL = "openai/gpt-oss-20b"   # planning / routing, the doc agent and the final answer
 AGENT_MODEL = "openai/gpt-oss-120b"       # data agent and report agent
-
-# --- Fallback LLM and embeddings (Google AI Studio) ---
-# gemini-2.5-flash-lite is closed to new projects (AI Studio models page, Dec 2026).
+QWEN_MODEL = "qwen/qwen3.8-27b"           # second Groq fallback with its own quota (Preview model)
+# Google AI Studio (GEMINI_API_KEY). gemini-2.5-flash-lite is closed to new projects (Dec 2026).
 FALLBACK_MODEL = "gemini-3.5-flash-lite"
 EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIM = 768
+# Cloudflare Workers AI (CLOUDFLARE_ACCOUNT_ID + CLOUDFLARE_API_TOKEN), OpenAI-compatible endpoint.
+# Free: 10,000 neurons/day; gpt-oss-120b costs 31,818 neurons per M input and 68,182 per M output tokens.
+CLOUDFLARE_MODEL = "@cf/openai/gpt-oss-120b"
+CLOUDFLARE_BASE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
 
-# --- Model per role (PLAN.md 6.3). Fallback order: role model -> other Groq model -> Gemini ---
-ROLE_MODELS = {"routing": SUPERVISOR_MODEL, "data": AGENT_MODEL, "doc": SUPERVISOR_MODEL,
-               "report": AGENT_MODEL, "final": SUPERVISOR_MODEL}
+# --- Fallback chain per role (PLAN.md 4.1): (provider, model) pairs, tried in order ---
+# Cloudflare is last: a free daily neuron budget, and llm.CloudflareChat sends "" instead of null
+# content on tool-call messages (Workers AI answered null with HTTP 400; fixed and checked Dec 2026).
+SMALL_CHAIN = [("groq", SUPERVISOR_MODEL), ("groq", QWEN_MODEL), ("groq", AGENT_MODEL),
+               ("gemini", FALLBACK_MODEL), ("cloudflare", CLOUDFLARE_MODEL)]
+LARGE_CHAIN = [("groq", AGENT_MODEL), ("groq", QWEN_MODEL), ("groq", SUPERVISOR_MODEL),
+               ("gemini", FALLBACK_MODEL), ("cloudflare", CLOUDFLARE_MODEL)]
+ROLE_CHAINS = {"routing": SMALL_CHAIN, "doc": SMALL_CHAIN, "final": SMALL_CHAIN,
+               "data": LARGE_CHAIN, "report": LARGE_CHAIN}
 ROLE_TEMPERATURE = {"routing": 0.0, "data": 0.1, "doc": 0.1, "report": 0.4, "final": 0.2}
 ROLE_MAX_TOKENS = {"routing": 1024, "data": 2048, "doc": 1536, "report": 3000, "final": 1536}  # incl. reasoning
-GROQ_REASONING_EFFORT = "low"  # gpt-oss: low / medium / high; low keeps tokens down
+# Reasoning: low keeps tokens down. Qwen with tools needs reasoning_format parsed or hidden ("raw" is a 400).
+REASONING_EFFORT = {SUPERVISOR_MODEL: "low", AGENT_MODEL: "low", QWEN_MODEL: "low", CLOUDFLARE_MODEL: "low"}
+GROQ_REASONING_FORMAT = {QWEN_MODEL: "parsed"}
 
 # --- LLM call limits ---
 LLM_TIMEOUT_S = 30
-LLM_RETRIES = 1                # one retry on timeouts / server errors (not on 429)
+LLM_RETRIES = 1                # one retry on connection / server (5xx) errors; 429, 403, timeouts: next model
 LLM_RETRY_DELAY_S = 1.5
 LLM_CALL_LOG_SIZE = 500        # in-memory call records (Neon tracing comes in M6)
 LLM_MAX_ROWS = 30              # rows of any tool result sent to the LLM (full rows go to the UI)
+# Token pacer (Groq free tier: 8K tokens/minute per model). Before a call, if the model's tokens in
+# the last 60 s plus this call's estimate would pass the limit, wait if that takes at most
+# PACER_MAX_WAIT_S, otherwise go to the next model in the chain. Cached tokens do not count.
+PACER_TOKENS_PER_MINUTE = {"groq": 8_000}   # providers not listed are not paced
+PACER_MAX_WAIT_S = 10
+PACER_CHARS_PER_TOKEN = 4      # rough input estimate from message length
+PACER_OUTPUT_ESTIMATE = 400    # expected output tokens of one call (incl. low-effort reasoning)
 
 # --- Data agent ---
 DATA_AGENT_MAX_TOOL_CALLS = 4  # per question (PLAN.md 6.1)
 DATA_AGENT_MAX_MODEL_CALLS = 8 # safety stop; normal worst case is 7: 4 tool turns, answer, repair (+1 tool), answer
+DATA_AGENT_FULL_RESULTS_KEPT = 2  # latest tool results sent with rows; older ones keep only their summary
 FALLING_THRESHOLD_PCT = -5.0   # "falling" = lost more than 5% from first to last month of a window
 TREND_SEASONAL_PEAK_PCT = 25.0 # trend: peak month this far above the median month = seasonal
 
@@ -53,7 +73,7 @@ MAX_REPLANS = 1                # supervisor is called again only if a step fails
 PLAN_RETRIES = 1               # one retry when the plan is not valid JSON
 SUPERVISOR_HISTORY_MESSAGES = 10   # last messages (questions + final answers) the supervisor sees
 HISTORY_MESSAGE_MAX_CHARS = 600    # each one cut to this length
-STEP_CONTEXT_MAX_CHARS = 1_500  # per earlier step, in the context given to later steps (a full rule list)
+STEP_CONTEXT_MAX_CHARS = 1_200  # per earlier step: its result text given to later steps (a full rule list)
 EVIDENCE_MAX_CHARS = 9_000     # step results given to the report / final answer LLM
 MAX_MESSAGE_CHARS = 1_000      # user message limit (PLAN.md 6.8)
 REPORT_MAX_WORDS = 350         # "one page"
@@ -78,6 +98,7 @@ CALC_MAX_LENGTH = 200          # characters in a calculator expression
 CALC_MAX_DEPTH = 20            # nested brackets / signs
 CHART_MAX_POINTS = 200
 DOC_SEARCH_TOP_K = 4
+DOC_FOLLOW_REFS_MAX = 3        # extra sections fetched because a hit names them ("the quotations in Section 4.1")
 
 # --- M0 smoke test ---
 HEALTH_MODEL = SUPERVISOR_MODEL  # for /api/health/llm; cheapest model, separate quota from the 120b

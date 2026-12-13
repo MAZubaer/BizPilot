@@ -168,13 +168,14 @@ def run_doc_agent(question: str, history: list[BaseMessage] | None = None,
     None) and error. `context` = results of earlier steps, passed to the model as data;
     `original` = the user's own request when `question` is a supervisor sub-question."""
     start = time.perf_counter()
-    state = GRAPH.invoke(
-        {"messages": [*(history or []), HumanMessage(with_context(question, context, original))],
-         "tool_calls_used": 0, "model_calls": 0,
-         "hits": [], "tool_log": [], "llm_calls": [], "tool_limit": config.DOC_AGENT_MAX_TOOL_CALLS,
-         "repair": None, "error": None},
-        {"recursion_limit": 4 * config.DOC_AGENT_MAX_MODEL_CALLS},
-    )
+    with llm.request_scope():   # a model that hits 429 is skipped for the rest of this question
+        state = GRAPH.invoke(
+            {"messages": [*(history or []), HumanMessage(with_context(question, context, original))],
+             "tool_calls_used": 0, "model_calls": 0,
+             "hits": [], "tool_log": [], "llm_calls": [], "tool_limit": config.DOC_AGENT_MAX_TOOL_CALLS,
+             "repair": None, "error": None},
+            {"recursion_limit": 4 * config.DOC_AGENT_MAX_MODEL_CALLS},
+        )
     final = state["messages"][-1]
     answer = final.text if isinstance(final, AIMessage) and not final.tool_calls else ""
     if state["repair"] and (state["error"] or not answer.strip()):

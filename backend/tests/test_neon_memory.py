@@ -54,7 +54,8 @@ def test_reports_table_round_trip(session_id):
         decide_report("rep_doesnotexist", "approve")
 
 
-def test_checkpointer_resumes_an_interrupted_request_on_a_new_connection(monkeypatch, session_id):
+@pytest.mark.parametrize("decision, status", [("approve", "approved"), ("reject", "rejected")])
+def test_checkpointer_resumes_an_interrupted_request_on_a_new_connection(monkeypatch, session_id, decision, status):
     world = World(monkeypatch)
     monkeypatch.setattr(graph, "save_report_draft", save_report_draft)   # the real reports table
     monkeypatch.setattr(graph, "decide_report", decide_report)
@@ -67,11 +68,12 @@ def test_checkpointer_resumes_an_interrupted_request_on_a_new_connection(monkeyp
     report_id = paused["report"]["id"]
     assert paused["status"] == "awaiting_approval" and get_report(report_id)["status"] == "pending"
 
-    world.replies["final"] = ["The Q3 review was approved: Khulna reached 82.01% of target."]
+    world.replies["final"] = [f"The Q3 review was {status}: Khulna reached 82.01% of target."]
     with open_checkpointer() as saver:                                   # "request 2": new connection, new graph
-        done = graph.run_turn(session_id, resume={"decision": "approve", "note": "ok"}, checkpointer=saver)
+        done = graph.run_turn(session_id, resume={"decision": decision, "note": f"{decision} note"}, checkpointer=saver)
         history = graph.BUILDER.compile(checkpointer=saver).get_state(
             {"configurable": {"thread_id": session_id}}).values["history"]
-    assert done["status"] == "done" and done["report"]["status"] == "approved"
-    assert get_report(report_id)["status"] == "approved"
+    assert done["status"] == "done" and done["report"]["status"] == status
+    row = get_report(report_id)
+    assert (row["status"], row["decision_note"]) == (status, f"{decision} note") and row["decided_at"] is not None
     assert [m["role"] for m in history] == ["user", "assistant"]

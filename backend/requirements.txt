@@ -10,3 +10,4 @@ langchain-google-genai==4.6.0  # ChatGoogleGenerativeAI: Gemini Flash-Lite fallb
 psycopg[binary]==3.3.10   # Neon Postgres (M4); binary build includes libpq
 google-genai==3.9.0       # Gemini embeddings for the policy RAG (M4)
 langgraph-checkpoint-postgres==3.3.0  # LangGraph memory: Postgres checkpointer on Neon (M5)
+langchain-openai==1.8.9   # ChatOpenAI for Cloudflare Workers AI's OpenAI-compatible endpoint (fallback LLM)

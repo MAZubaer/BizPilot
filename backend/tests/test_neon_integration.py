@@ -13,7 +13,7 @@ import pytest
 from app import config
 from app.db import connect_neon
 from app.policies import load_chunks
-from app.tools.doc_search import search_by_vector
+from app.tools.doc_search import fetch_sections, search_by_vector
 from scripts.ingest_policies import content_hash, ingest
 
 pytestmark = [
@@ -75,3 +75,10 @@ def test_ingest_is_idempotent_and_reembeds_only_changed_sections():
 
     with connect_neon() as conn:   # the rollback left Neon as it was
         assert conn.execute("SELECT count(*) AS n FROM documents").fetchone()["n"] == len(chunks)
+
+
+def test_referenced_sections_are_fetched_by_exact_lookup():
+    hits = fetch_sections([("Procurement Policy", "4.1", "7.1"), ("Procurement Policy", "9.9", "7.1")])
+    assert [(h["section"], h["title"], h["referenced_by"], h["score"]) for h in hits] == \
+        [("4.1", "Three-quotation rule", "7.1", 0.0)]                         # 9.9 does not exist
+    assert "2,00,000" in hits[0]["content"]

@@ -39,7 +39,9 @@ def step_from_data(index: int, question: str, out: dict) -> dict:
         "index": index, "agent": "data", "question": question, "ok": not failed,
         "answer_text": out["answer_text"], "error": out["error"] or ("every tool call failed" if failed else None),
         "charts": out["charts"], "sources": [],
-        "tool_results": {f"s{index}.{c['result_id']}": c["result"] for c in ok_calls},
+        # What the agent's model was shown (max 30 rows + summaries), not the full rows: the number
+        # check of the report and final answer uses only numbers that some model actually saw.
+        "tool_results": {f"s{index}.{c['result_id']}": c.get("view", c["result"]) for c in ok_calls},
         "summaries": summaries, "hits": [],
         "unverified_numbers": out["unverified_numbers"], "unverified_citations": [],
         "repair": out["repair"], "usage": out["usage"],
@@ -59,13 +61,13 @@ def step_from_doc(index: int, question: str, out: dict) -> dict:
 
 
 def step_context(steps: list[dict]) -> str | None:
-    """'Step 1 (doc): question -> answer' for each earlier step, each cut to a few hundred chars."""
+    """'Step 1 (doc): question -> result' for each earlier step; each result cut to STEP_CONTEXT_MAX_CHARS."""
     if not steps:
         return None
     parts = []
     for s in steps:
         text = s["answer_text"] if s["ok"] else f"(failed: {s['error']})"
-        parts.append(f"Step {s['index']} ({s['agent']}): {s['question']}\nResult: {text}"[:config.STEP_CONTEXT_MAX_CHARS])
+        parts.append(f"Step {s['index']} ({s['agent']}): {s['question']}\nResult: {text[:config.STEP_CONTEXT_MAX_CHARS]}")
     return "\n\n".join(parts)
 
 

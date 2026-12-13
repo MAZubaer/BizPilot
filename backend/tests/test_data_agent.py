@@ -3,12 +3,12 @@
 import json
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from app import config, llm
 from app.agents import data_agent
 from app.agents.data_agent import run_data_agent
-from app.prompts import data_agent_prompt
+from app.prompts import data_agent_prompt, final_prompt
 
 
 def tool_call(name, args, call_id):
@@ -80,7 +80,7 @@ def test_repair_turn_fixes_unverified_numbers(fake_llm):
     out = run_data_agent("Which region missed its target?")
     repair = fake.seen[2]["messages"][-1]
     assert type(repair).__name__ == "HumanMessage"
-    assert "not in any tool result: 5.5 crore, 99.5%" in repair.content     # lists only the bad ones
+    assert "not in the tool results you were shown: 5.5 crore, 99.5%" in repair.content     # lists only the bad ones
     assert fake.seen[2]["tools"] is data_agent.TOOLS                        # one more tool call allowed
     assert out["answer_text"] == GOOD_ANSWER
     assert out["unverified_numbers"] == []
@@ -254,3 +254,62 @@ def test_prompt_says_follow_the_original_and_check_every_rule():
     prompt = data_agent_prompt()
     assert "disagree on periods,\n   names or scope, follow the original request" in prompt
     assert "check the data against EVERY rule listed" in prompt
+
+
+def test_prompt_forbids_invented_thresholds_and_asks_for_unchecked_rules():
+    prompt = data_agent_prompt()
+    assert "Use only limits and thresholds stated in those results or in the request: never assume or invent one." in prompt
+    assert 'end your answer with "Not checked: <rule> -' in prompt
+    assert "If a step lists rules it could not\n   check, say which ones and why." in final_prompt()
+
+
+def _result(call_id, result_id, rows):
+    body = {"result_id": result_id, "rows": rows, "summary": f"{len(rows)} rows", "total_rows": len(rows)}
+    return ToolMessage(json.dumps(body), tool_call_id=call_id, name="sql_query", status="success")
+
+
+def test_older_tool_results_are_sent_without_rows():
+    rows = [{"id": i, "amount_bdt": 1000 * i} for i in range(30)]
+    error = ToolMessage('{"error":"bad SQL"}', tool_call_id="c0", name="sql_query", status="error")
+    messages = [HumanMessage("q"), tool_call("sql_query", {}, "c0"), error,
+                tool_call("sql_query", {}, "c1"), _result("c1", "r1", rows),
+                tool_call("sql_query", {}, "c2"), _result("c2", "r2", rows),
+                tool_call("sql_query", {}, "c3"), _result("c3", "r3", rows)]
+    sent = data_agent.shrink_old_results(messages)
+    bodies = [json.loads(m.content) for m in sent if isinstance(m, ToolMessage)]
+    assert bodies[0] == {"error": "bad SQL"}                                   # errors are left alone
+    assert bodies[1]["rows"] == data_agent.ROWS_OMITTED and bodies[1]["summary"] == "30 rows"
+    assert bodies[2]["rows"] == rows and bodies[3]["rows"] == rows           # the latest 2 keep their rows
+    assert sent[4].tool_call_id == "c1" and json.loads(messages[4].content)["rows"] == rows   # state unchanged
+
+
+def test_agent_sends_old_results_without_rows_but_checks_numbers_against_full_results(fake_llm):
+    script = [tool_call("sql_query", {"query": "SELECT id, amount_bdt FROM purchase_orders WHERE id <= 3"}, f"c{i}")
+              for i in range(3)] + [AIMessage("The first purchase orders are listed above.")]
+    fake = fake_llm(script)
+    out = run_data_agent("List the first purchase orders")
+    last_call = fake.seen[-1]["messages"]
+    bodies = [json.loads(m.content) for m in last_call if isinstance(m, ToolMessage)]
+    assert [b["rows"] == data_agent.ROWS_OMITTED for b in bodies] == [True, False, False]
+    assert len(out["tool_calls"]) == 3 and all(c["ok"] for c in out["tool_calls"])
+
+
+def test_number_only_in_hidden_rows_is_flagged_and_repaired(fake_llm):
+    """The model sees 30 of 200 PO rows; '103' exists only in the hidden rows, so it is a copying
+    error (e.g. 113 -> 103) or a guess: flagged, and the repair turn fixes it."""
+    fake = fake_llm([tool_call("sql_query", {"query": "SELECT id FROM purchase_orders ORDER BY id"}, "c1"),
+                     AIMessage("PO 103 broke the rule."),
+                     AIMessage("PO 13 broke the rule.")])
+    out = run_data_agent("Which PO broke the rule?")
+    [call] = out["tool_calls"]
+    assert call["result"]["row_count"] == 200 and len(call["result"]["rows"]) == 200   # full rows: UI
+    assert len(call["view"]["rows"]) == 30                                          # what the model saw
+    assert out["repair"] == {"draft": "PO 103 broke the rule.", "flagged_numbers": ["103"]}
+    assert "not in the tool results you were shown: 103" in fake.seen[2]["messages"][-1].content
+    assert out["answer_text"] == "PO 13 broke the rule." and out["unverified_numbers"] == []
+
+
+def test_prompt_says_filter_in_sql_and_one_query_per_rule():
+    prompt = data_agent_prompt()
+    assert "Filter in SQL (WHERE / GROUP BY): never fetch a whole table to look through it" in prompt
+    assert "For a compliance check, write one query per rule that returns only the violating rows." in prompt

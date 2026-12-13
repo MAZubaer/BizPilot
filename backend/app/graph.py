@@ -210,8 +210,9 @@ def run_turn(session_id: str, message: str | None = None, resume: dict | None = 
 
     start = time.perf_counter()
     try:
-        result = graph.invoke(new_request(message.strip()) if message is not None else Command(resume=resume),
-                              run_config, version="v2")
+        with llm.request_scope():   # a model that hits 429 is skipped for the rest of this request
+            result = graph.invoke(new_request(message.strip()) if message is not None else Command(resume=resume),
+                                  run_config, version="v2")
     except ValidationError as e:   # bad resume value: the request stays paused, try again
         return _error_output(session_id, f"Invalid decision: {e.errors()[0]['msg']}. "
                                          "Use {\"decision\": \"approve\" | \"reject\", \"note\": optional}.",
@@ -234,7 +235,7 @@ def _compact(usage: dict | None) -> dict:
     """Usage without the per-call list: tokens (incl. cached), call count, fallbacks, models."""
     usage = usage or llm.usage_summary([])
     return {k: usage[k] for k in ("tokens_in", "tokens_cached", "tokens_out", "total_tokens",
-                                  "failed_llm_attempts", "models")} | {"llm_calls": len(usage["llm_calls"])} \
+                                  "failed_llm_attempts", "providers", "models")} | {"llm_calls": len(usage["llm_calls"])} \
         | ({"latency_ms": usage["latency_ms"]} if "latency_ms" in usage else {})
 
 
@@ -269,7 +270,9 @@ def build_output(session_id: str, state: dict, interrupts, latency_ms: int) -> d
         "steps": [{"index": s["index"], "agent": s["agent"], "question": s["question"], "ok": s["ok"],
                    "answer_text": s["answer_text"], "error": s["error"],
                    "unverified_numbers": s["unverified_numbers"],
-                   "unverified_citations": s["unverified_citations"], "usage": _compact(s["usage"])}
+                   "unverified_citations": s["unverified_citations"], "usage": _compact(s["usage"]),
+                   "retrieved": [{k: h[k] for k in ("doc_name", "section", "title", "referenced_by") if k in h}
+                                 for h in s["hits"]]}
                   for s in steps],
         "usage": {"supervisor": _compact(llm.usage_summary(state["planner_usage"])),
                   "report": _compact(rep["usage"]) if rep else None,

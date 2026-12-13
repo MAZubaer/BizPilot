@@ -166,3 +166,46 @@ def test_connect_neon_settings(monkeypatch):
     assert db.connect_neon() == "conn"
     assert seen["prepare_threshold"] is None and seen["autocommit"] is True    # PgBouncer-safe
     assert seen["row_factory"] is db.dict_row and seen["connect_timeout"] == config.NEON_CONNECT_TIMEOUT_S
+
+
+BREACH = {"doc_name": "Procurement Policy", "section": "7.1", "title": "What is a breach", "score": 0.7,
+          "content": "7.1 A PO approved by a person below the required level in Section 3.1, or approved "
+                     "without the quotations required in Section 4.1, is a breach of this policy."}
+AUDIT = {"doc_name": "Procurement Policy", "section": "6.2", "title": "Internal audit", "score": 0.6,
+         "content": "6.2 Internal Audit checks the approval level (Section 3) and quotations (Section 4)."}
+
+
+def test_referenced_sections_finds_named_subsections_not_yet_found():
+    hits = [BREACH, AUDIT, {**HITS[0]}]                     # 3.1 is already a hit
+    assert ds.referenced_sections(hits) == [("Procurement Policy", "4.1", "7.1")]   # "Section 4" is too broad
+    split = [{**BREACH, "content": "See Sections 4.1 and 4.4."}, {**HITS[0], "section": "4.1a"}]
+    assert ds.referenced_sections(split) == [("Procurement Policy", "4.4", "7.1")]   # 4.1a counts as 4.1
+
+
+def test_referenced_sections_are_capped(monkeypatch):
+    monkeypatch.setattr(config, "DOC_FOLLOW_REFS_MAX", 2)
+    hit = {**BREACH, "content": "Sections 2.1, 2.2 and 2.3 and Section 2.4."}
+    assert [s for _d, s, _r in ds.referenced_sections([hit])] == ["2.1", "2.2"]
+
+
+def test_doc_search_adds_the_referenced_section(fake_search, monkeypatch):
+    QUOTES = {"doc_name": "Procurement Policy", "section": "4.1", "title": "Three-quotation rule",
+              "content": "4.1 Above BDT 2,00,000 at least three written quotations.", "score": 0.0,
+              "referenced_by": "7.1"}
+    asked = []
+
+    def fetch_sections(refs):
+        asked.append(refs)
+        return [QUOTES]
+
+    monkeypatch.setattr(ds, "search_by_vector", lambda vector, top_k=4: [BREACH, HITS[0]])
+    monkeypatch.setattr(ds, "fetch_sections", fetch_sections)
+    out = ds.doc_search("procurement breach rules")
+    assert asked == [[("Procurement Policy", "4.1", "7.1")]]
+    assert [h["section"] for h in out["hits"]] == ["7.1", "3.1", "4.1"]
+    assert 'section="4.1" title="Three-quotation rule" score="0.000"' in out["quoted"]
+
+
+def test_no_lookup_when_nothing_is_referenced(fake_search, monkeypatch):
+    monkeypatch.setattr(ds, "fetch_sections", lambda refs: pytest.fail("no lookup expected"))
+    assert len(ds.doc_search("who approves 7 lakh")["hits"]) == 2

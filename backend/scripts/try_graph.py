@@ -49,16 +49,36 @@ def check_trend_chart(out, division, region):
     return True, f"line chart, {len(expected)} months of {division} / {region} match analyse() within 1%"
 
 
+def po_ids(text: str) -> set[int]:
+    """PO numbers named in a text: '#61', 'PO 61', 'POs 61, 113 and 169', 'purchase orders 81 and 152'."""
+    ids = set(map(int, re.findall(r"#\s*(\d{1,3})\b", text)))
+    for m in re.finditer(r"\b(?:POs?|purchase orders?)\b[\s#:]*((?:#?\d{1,3}\b(?:\s*(?:,|and|&|or))*\s*)+)", text, re.I):
+        ids |= set(map(int, re.findall(r"\d{1,3}", m.group(1))))
+    return ids
+
+
 def check_po_violations(out, gt):
     text = out["answer_text"] or ""
-    ids = set(map(int, re.findall(r"\b\d{1,3}\b", text)))
-    want = gt["approval_level_ids"] + gt["three_quotations_ids"]
-    missing = [i for i in want if i not in ids]
-    if missing:
-        return False, f"does not name PO {missing}"
-    if not any(s["doc_name"] == "Procurement Policy" for s in out["sources"]):
-        return False, "no Procurement Policy source"
-    return True, f"names POs {gt['approval_level_ids']} (approval level) and {gt['three_quotations_ids']} (quotations)"
+    want = set(gt["approval_level_ids"] + gt["three_quotations_ids"])
+    named = po_ids(text)
+    retrieved = {(h["doc_name"], h["section"].rstrip("ab")) for s in out["steps"] for h in s.get("retrieved", [])}
+    # "Not checked" items (separated by ";") about the two checkable rules: approval limits/levels and quotations.
+    all_text = text + "\n" + "\n".join(s["answer_text"] or "" for s in out["steps"])
+    items = [i.strip() for line in re.findall(r"Not checked:([^\n]*)", all_text, re.I) for i in line.split(";")]
+    not_checked = [i for i in items if re.search(r"approval (limit|level)|quotation", i, re.I)]
+    problems = []
+    if ("Procurement Policy", "4.1") not in retrieved:
+        problems.append("Section 4.1 not retrieved")
+    if want - named:
+        problems.append(f"does not name PO {sorted(want - named)}")
+    if named - want:
+        problems.append(f"names other POs {sorted(named - want)} (invented or wrong)")
+    if not_checked:
+        problems.append(f"'Not checked' for a rule that can be checked: {not_checked}")
+    if problems:
+        return False, "; ".join(problems) + f" (named {sorted(named)})"
+    return True, (f"Section 4.1 retrieved; names exactly POs {gt['approval_level_ids']} (approval level) and "
+                  f"{gt['three_quotations_ids']} (quotations); no 'Not checked' for these rules")
 
 
 def build_requests(gt):
@@ -85,7 +105,8 @@ def short(text, n=500):
 
 def fmt_usage(u):
     return (f"{u['tokens_in']} in (cached {u['tokens_cached']}) + {u['tokens_out']} out = {u['total_tokens']}; "
-            f"{u['llm_calls']} LLM calls; fallbacks/failed attempts {u['failed_llm_attempts']}; models {u['models']}")
+            f"{u['llm_calls']} LLM calls; fallbacks/failed attempts {u['failed_llm_attempts']}; "
+            f"providers {u.get('providers')}; models {u['models']}")
 
 
 def print_output(out):
@@ -98,6 +119,8 @@ def print_output(out):
     for s in out["steps"]:
         print(f"  step {s['index']} [{s['agent']}] ok={s['ok']} | {fmt_usage(s['usage'])}")
         print(f"    answer: {short(s['answer_text'] or s['error'], 4000)}")
+        if s.get("retrieved"):
+            print(f"    retrieved: {[h['section'] + (' (via ' + h['referenced_by'] + ')' if h.get('referenced_by') else '') for h in s['retrieved']]}")
         if s["unverified_numbers"] or s["unverified_citations"]:
             print(f"    unverified: numbers {s['unverified_numbers']} citations {s['unverified_citations']}")
     if out["report"]:

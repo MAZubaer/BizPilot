@@ -9,7 +9,8 @@ Graph:  START -> model -> (tool call?) -> tools -> model -> ... -> check -> (rep
 - At most DATA_AGENT_MAX_TOOL_CALLS tool calls per question. After that the model is called
   without tools and told to answer with what it has.
 - Tool errors go back to the model as the tool result, so it can fix its arguments.
-- Numbers guardrail: if the answer has numbers that no tool returned, the model gets ONE repair
+- Numbers guardrail: if the answer has numbers the model was never shown (its tool views: max 30
+  rows + summaries, and earlier-step context; not the hidden rows), the model gets ONE repair
   turn (with one extra tool call allowed). Numbers still unverified after that are returned in
   `unverified_numbers` so the frontend can flag them.
 """
@@ -96,7 +97,7 @@ TOOLS = [
 
 FINAL_ANSWER_NOTE = ("No more tool calls are allowed. Answer now in plain text using only the tool "
                      "results above. If something could not be done, say so briefly.")
-REPAIR_NOTE = ("Check your answer: these numbers are not in any tool result: {numbers}. Rewrite the full "
+REPAIR_NOTE = ("Check your answer: these numbers are not in the tool results you were shown: {numbers}. Rewrite the full "
                "answer: remove them or replace them with numbers that appear in the tool results. You may "
                "make one more tool call if you need a number you do not have yet. Do not mention this check.")
 
@@ -151,7 +152,8 @@ class DataAgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     tool_calls_used: int
     model_calls: int
-    results: Annotated[dict[str, Any], _merge]   # result_id -> full tool output
+    results: Annotated[dict[str, Any], _merge]   # result_id -> full tool output (UI, chart lookups)
+    seen: Annotated[dict[str, Any], _merge]      # result_id -> what the model was shown (number check)
     charts: Annotated[list[dict], operator.add]
     tool_log: Annotated[list[dict], operator.add]
     llm_calls: Annotated[list[dict], operator.add]
@@ -160,9 +162,34 @@ class DataAgentState(TypedDict):
     error: str | None
 
 
+ROWS_OMITTED = "omitted to save tokens (sent in full earlier); the summary below is still valid"
+
+
+def shrink_old_results(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Keep each LLM call small: only the latest DATA_AGENT_FULL_RESULTS_KEPT tool results keep
+    their rows; older ones keep result_id, summary and stats. (The state keeps everything; this
+    only changes what is sent. The number check still uses the full results.)"""
+    tool_positions = [i for i, m in enumerate(messages) if isinstance(m, ToolMessage)]
+    old = set(tool_positions[:-config.DATA_AGENT_FULL_RESULTS_KEPT] if config.DATA_AGENT_FULL_RESULTS_KEPT
+              else tool_positions)
+    out = []
+    for i, m in enumerate(messages):
+        if i in old:
+            try:
+                content = json.loads(m.content)
+            except (TypeError, ValueError):
+                content = None
+            if isinstance(content, dict) and isinstance(content.get("rows"), list):
+                content["rows"] = ROWS_OMITTED
+                m = ToolMessage(json.dumps(content, default=str, separators=(",", ":")),
+                                tool_call_id=m.tool_call_id, name=m.name, status=m.status)
+        out.append(m)
+    return out
+
+
 def call_model(state: DataAgentState) -> dict:
     budget_left = state["tool_calls_used"] < state["tool_limit"]
-    messages = [SystemMessage(data_agent_prompt()), *state["messages"]]
+    messages = [SystemMessage(data_agent_prompt()), *shrink_old_results(state["messages"])]
     if not budget_left:
         # Out of tool calls: send no tools at all. (gpt-oss on Groq can still emit a tool call with
         # tool_choice="none", which Groq rejects with a 400 "tool_use_failed".)
@@ -180,7 +207,7 @@ def call_model(state: DataAgentState) -> dict:
 
 def run_tools(state: DataAgentState) -> dict:
     used, limit = state["tool_calls_used"], state["tool_limit"]
-    messages, results, charts, log = [], {}, [], []
+    messages, results, seen, charts, log = [], {}, {}, [], []
     for call in state["messages"][-1].tool_calls:
         if used >= limit:
             content = {"error": f"Tool call limit ({limit}) reached; this "
@@ -200,7 +227,8 @@ def run_tools(state: DataAgentState) -> dict:
             if chart:
                 charts.append(chart)
             content, status = {"result_id": result_id, **view}, "success"
-            entry.update(ok=True, result=full)
+            seen[result_id] = content
+            entry.update(ok=True, result=full, view=content)
         except ToolError as e:
             content, status = {"error": str(e)}, "error"
             entry.update(ok=False, error=str(e))
@@ -211,7 +239,7 @@ def run_tools(state: DataAgentState) -> dict:
         messages.append(ToolMessage(json.dumps(content, default=str, separators=(",", ":")),
                                     tool_call_id=call["id"], name=call["name"], status=status))
         log.append(entry)
-    return {"messages": messages, "tool_calls_used": used, "results": results,
+    return {"messages": messages, "tool_calls_used": used, "results": results, "seen": seen,
             "charts": charts, "tool_log": log}
 
 
@@ -220,9 +248,11 @@ def _unverified(answer: str, results: dict) -> list[str]:
 
 
 def check_answer(state: DataAgentState) -> dict:
-    """Numbers guardrail: one repair turn if the answer has numbers that no tool returned."""
+    """Numbers guardrail: one repair turn if the answer has numbers the model was never shown.
+    Only what the model saw counts (llm_view rows + summaries, earlier-step context): a number
+    that exists only in rows it never saw (row 31+) can only be a copying error or a guess."""
     answer = state["messages"][-1].text
-    unverified = _unverified(answer, state["results"])
+    unverified = _unverified(answer, state["seen"])
     if (not unverified or state["repair"]
             or state["model_calls"] >= config.DATA_AGENT_MAX_MODEL_CALLS):
         return {}
@@ -268,21 +298,22 @@ def run_data_agent(question: str, history: list[BaseMessage] | None = None,
     earlier steps' tools), e.g. the approval limits a doc step found. `original` = the user's own
     request when `question` is a supervisor sub-question (the prompt says to follow it on conflicts)."""
     start = time.perf_counter()
-    state = GRAPH.invoke(
-        {"messages": [*(history or []), HumanMessage(with_context(question, context, original))], "tool_calls_used": 0,
-         "model_calls": 0, "results": {"context": context} if context else {}, "charts": [],
-         "tool_log": [], "llm_calls": [],
-         "tool_limit": config.DATA_AGENT_MAX_TOOL_CALLS, "repair": None,
-         "error": None},
-        {"recursion_limit": 4 * config.DATA_AGENT_MAX_MODEL_CALLS},
-    )
+    with llm.request_scope():   # a model that hits 429 is skipped for the rest of this question
+        state = GRAPH.invoke(
+            {"messages": [*(history or []), HumanMessage(with_context(question, context, original))], "tool_calls_used": 0,
+             "model_calls": 0, "results": {}, "seen": {"context": context} if context else {}, "charts": [],
+             "tool_log": [], "llm_calls": [],
+             "tool_limit": config.DATA_AGENT_MAX_TOOL_CALLS, "repair": None,
+             "error": None},
+            {"recursion_limit": 4 * config.DATA_AGENT_MAX_MODEL_CALLS},
+        )
     final = state["messages"][-1]
     answer = final.text if isinstance(final, AIMessage) and not final.tool_calls else ""
     if state["repair"] and (state["error"] or not answer.strip()):
         answer = state["repair"]["draft"]  # the repair turn failed: keep the first answer
     if not answer.strip():
         answer = "I could not finish this analysis within the tool-call limit. Please ask a narrower question."
-    numbers = check_numbers(answer, state["results"])
+    numbers = check_numbers(answer, state["seen"])
     return {
         "answer_text": answer.strip(),
         "numbers_used": numbers,

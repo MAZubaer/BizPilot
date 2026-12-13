@@ -1,7 +1,8 @@
-"""Tests for app.llm: model per role, fallback, retry and usage records. No real API calls."""
+"""Tests for app.llm: fallback chain per role, missing keys, 429/403/timeout fallback, usage. No real API calls."""
 
 import groq
 import httpx
+import openai
 import pytest
 from google.genai import errors as genai_errors
 from langchain_core.messages import AIMessage, HumanMessage
@@ -18,6 +19,15 @@ def rate_limit_429():
 
 def timeout():
     return groq.APITimeoutError(request=REQUEST)
+
+
+def forbidden_403():
+    return openai.PermissionDeniedError("Forbidden: model requires a paid plan",
+                                        response=httpx.Response(403, request=REQUEST), body=None)
+
+
+def server_error_503():
+    return groq.InternalServerError("Service unavailable", response=httpx.Response(503, request=REQUEST), body=None)
 
 
 class FakeModel:
@@ -43,10 +53,35 @@ def ok(text="hi", tokens_in=100, tokens_out=20):
                                            "total_tokens": tokens_in + tokens_out})
 
 
+class Clock:
+    """Fake time for the token pacer: sleep() moves it forward and is recorded."""
+
+    def __init__(self):
+        self.t, self.slept = 1000.0, []
+
+    def now(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.t += seconds
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    fake = Clock()
+    monkeypatch.setattr(llm, "_window", {})
+    monkeypatch.setattr(llm, "_now", fake.now)
+    monkeypatch.setattr(llm, "_sleep", fake.sleep)
+    return fake
+
+
 @pytest.fixture
 def keys(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "test")
     monkeypatch.setenv("GEMINI_API_KEY", "test")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test")
     monkeypatch.setattr(config, "LLM_RETRY_DELAY_S", 0)
 
 
@@ -62,22 +97,38 @@ def fakes(monkeypatch, keys):
     return models
 
 
+SMALL = [("groq", "openai/gpt-oss-20b"), ("groq", "qwen/qwen3.8-27b"), ("groq", "openai/gpt-oss-120b"),
+         ("gemini", "gemini-3.5-flash-lite"), ("cloudflare", "@cf/openai/gpt-oss-120b")]
+LARGE = [("groq", "openai/gpt-oss-120b"), ("groq", "qwen/qwen3.8-27b"), ("groq", "openai/gpt-oss-20b"),
+         ("gemini", "gemini-3.5-flash-lite"), ("cloudflare", "@cf/openai/gpt-oss-120b")]
+
+
 def test_model_chain_per_role(keys):
-    assert llm.model_chain("routing") == [("groq", "openai/gpt-oss-20b"), ("groq", "openai/gpt-oss-120b"),
-                                          ("gemini", config.FALLBACK_MODEL)]
-    assert llm.model_chain("data")[0] == ("groq", "openai/gpt-oss-120b")
-    assert llm.model_chain("report")[1] == ("groq", "openai/gpt-oss-20b")
+    for role in ("routing", "doc", "final"):
+        assert llm.model_chain(role) == SMALL
+    for role in ("data", "report"):
+        assert llm.model_chain(role) == LARGE
 
 
-def test_gemini_skipped_cleanly_without_key(monkeypatch, keys):
+def test_providers_without_keys_are_skipped_and_logged_once(monkeypatch, keys, caplog):
     monkeypatch.delenv("GEMINI_API_KEY")
-    assert [p for p, _m in llm.model_chain("data")] == ["groq", "groq"]
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN")          # Cloudflare needs both of its variables
+    monkeypatch.setattr(llm, "_logged_missing", set())
+    with caplog.at_level("WARNING", logger="app.llm"):
+        assert [p for p, _m in llm.model_chain("data")] == ["groq", "groq", "groq"]
+        llm.model_chain("routing")
+    warnings = [r.getMessage() for r in caplog.records]
+    assert warnings == ["LLM provider gemini skipped: GEMINI_API_KEY not set",
+                        "LLM provider cloudflare skipped: CLOUDFLARE_API_TOKEN not set"]   # once each
+    monkeypatch.delenv("GROQ_API_KEY")
+    monkeypatch.setenv("GEMINI_API_KEY", "test")
+    assert llm.model_chain("data") == [("gemini", "gemini-3.5-flash-lite")]
 
 
 def test_no_keys_at_all(monkeypatch):
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    with pytest.raises(llm.LLMUnavailableError, match="No LLM API key"):
+    for name in llm._SECRET_VARS:
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(llm.LLMUnavailableError, match="No LLM is available"):
         llm.invoke_llm("data", [HumanMessage("hi")])
 
 
@@ -111,48 +162,198 @@ def test_groq_response_cached_tokens_reach_usage_metadata():
 
 def test_fallback_on_simulated_429_without_retrying(fakes):
     fakes["openai/gpt-oss-120b"] = FakeModel("120b", [rate_limit_429()])
-    fakes["openai/gpt-oss-20b"] = FakeModel("20b", [ok("from 20b")])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("from qwen")])
     response = llm.invoke_llm("data", [HumanMessage("hi")])
-    assert response.message.text == "from 20b" and response.model == "openai/gpt-oss-20b"
+    assert response.message.text == "from qwen" and response.model == "qwen/qwen3.8-27b"
     assert fakes["openai/gpt-oss-120b"].invocations == 1  # no retry on 429
     first, second = response.calls
     assert not first.ok and "RateLimitError" in first.error and second.ok
 
 
-def test_gemini_is_last_resort_and_its_429_is_detected(fakes):
-    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [rate_limit_429()])
-    fakes["openai/gpt-oss-20b"] = FakeModel("20b", [rate_limit_429()])
-    fakes[config.FALLBACK_MODEL] = FakeModel("gemini", [ok("from gemini")])
-    response = llm.invoke_llm("data", [HumanMessage("hi")])
-    assert response.calls[-1].provider == "gemini" and response.message.text == "from gemini"
+def test_fallback_goes_through_the_whole_chain_to_cloudflare(fakes):
+    for _p, model in LARGE[:-1]:
+        fakes[model] = FakeModel(model, [rate_limit_429()])
+    fakes["@cf/openai/gpt-oss-120b"] = FakeModel("cf", [ok("from cloudflare", 900, 60)])
+    response = llm.invoke_llm("report", [HumanMessage("hi")])
+    assert response.message.text == "from cloudflare" and response.calls[-1].provider == "cloudflare"
+    assert [c.model for c in response.calls] == [m for _p, m in LARGE]
     assert llm.is_rate_limit(genai_errors.ClientError(429, {"error": {"code": 429}}))
 
 
-def test_timeout_is_retried_once_on_the_same_model(fakes):
-    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [timeout(), ok("second try")])
+def test_403_falls_back_without_retry(fakes):
+    """Cloudflare answers 403 for paid-only models on the free plan."""
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [forbidden_403()])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("from qwen")])
     response = llm.invoke_llm("data", [HumanMessage("hi")])
-    assert response.message.text == "second try" and response.model == "openai/gpt-oss-120b"
-    assert [c.attempt for c in response.calls] == [1, 2]
+    assert response.model == "qwen/qwen3.8-27b" and fakes["openai/gpt-oss-120b"].invocations == 1
+    assert "PermissionDeniedError" in response.calls[0].error
 
 
-def test_two_timeouts_then_next_model(fakes):
-    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [timeout(), timeout()])
+def test_timeout_falls_back_without_retry(fakes):
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [timeout()])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [httpx.ReadTimeout("read timed out")])
     fakes["openai/gpt-oss-20b"] = FakeModel("20b", [ok("20b")])
     response = llm.invoke_llm("data", [HumanMessage("hi")])
-    assert response.model == "openai/gpt-oss-20b" and len(response.calls) == 3
+    assert response.model == "openai/gpt-oss-20b" and [c.attempt for c in response.calls] == [1, 1, 1]
 
 
-def test_all_models_fail(fakes):
-    for name in ("openai/gpt-oss-120b", "openai/gpt-oss-20b", config.FALLBACK_MODEL):
-        fakes[name] = FakeModel(name, [rate_limit_429()])
-    with pytest.raises(llm.LLMUnavailableError, match="All models failed") as info:
-        llm.invoke_llm("data", [HumanMessage("hi")])
-    assert len(info.value.calls) == 3 and not any(c.ok for c in info.value.calls)
+def test_server_error_is_retried_once_on_the_same_model(fakes):
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [server_error_503(), ok("second try")])
+    response = llm.invoke_llm("data", [HumanMessage("hi")])
+    assert response.message.text == "second try" and [c.attempt for c in response.calls] == [1, 2]
+
+
+def test_a_model_that_hit_429_is_skipped_for_the_rest_of_the_request(fakes, clock):
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [rate_limit_429(), ok("120b again")])
+    fakes["openai/gpt-oss-20b"] = FakeModel("20b", [ok("20b plans"), ok("20b answers")])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("qwen 1"), ok("qwen 2")])
+    with llm.request_scope():
+        assert llm.invoke_llm("data", [HumanMessage("1")]).model == "qwen/qwen3.8-27b"
+        assert llm.invoke_llm("routing", [HumanMessage("2")]).model == "openai/gpt-oss-20b"
+        with llm.request_scope():                                       # nested: same request
+            second = llm.invoke_llm("data", [HumanMessage("3")])
+    assert second.model == "qwen/qwen3.8-27b" and len(second.calls) == 1   # 120b not tried again
+    assert fakes["openai/gpt-oss-120b"].invocations == 1
+    clock.t += 61                                    # a minute later the pacer lets 120b try again
+    assert llm.invoke_llm("data", [HumanMessage("4")]).message.text == "120b again"   # new request
+
+
+def test_every_model_rate_limited_in_this_request(fakes):
+    for _p, model in LARGE:
+        fakes[model] = FakeModel(model, [rate_limit_429()])
+    with llm.request_scope():
+        with pytest.raises(llm.LLMUnavailableError, match="All models failed") as info:
+            llm.invoke_llm("data", [HumanMessage("hi")])
+        assert len(info.value.calls) == 5
+        with pytest.raises(llm.LLMUnavailableError, match="every model\nhit its rate limit|rate limit"):
+            llm.invoke_llm("report", [HumanMessage("hi")])
+
+
+def test_usage_is_recorded_per_provider(fakes, clock):
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [rate_limit_429()])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [rate_limit_429()])
+    fakes["openai/gpt-oss-20b"] = FakeModel("20b", [rate_limit_429()])
+    gemini_reply = ok("gemini", 700, 30)
+    fakes["gemini-3.5-flash-lite"] = FakeModel("gemini", [gemini_reply])
+    calls = llm.records_as_dicts(llm.invoke_llm("data", [HumanMessage("hi")]).calls)
+    cf_reply = ok("cf", 1200, 80)
+    cf_reply.usage_metadata["input_token_details"] = {"cache_read": 512}
+    fakes["openai/gpt-oss-120b"].script.append(cf_reply)    # 120b answers the next request,
+    clock.t += 61                                            # a minute later
+    calls += llm.records_as_dicts(llm.invoke_llm("data", [HumanMessage("hi")]).calls)
+    summary = llm.usage_summary(calls)
+    assert summary["providers"] == ["gemini", "groq"] and summary["failed_llm_attempts"] == 3
+    assert (summary["tokens_in"], summary["tokens_out"], summary["tokens_cached"]) == (1900, 110, 512)
+    assert [(c["provider"], c["ok"]) for c in calls][-2:] == [("gemini", True), ("groq", True)]
+
+
+def test_errors_are_scrubbed_of_urls_and_secrets(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct1234567890")
+    exc = RuntimeError("POST https://api.cloudflare.com/client/v4/accounts/acct1234567890/ai/v1 failed "
+                       "for account acct1234567890")
+    assert llm._short_error(exc) == "RuntimeError: POST [url] failed for account [redacted]"
 
 
 def test_real_model_objects_are_configured_from_config(keys):
     groq_model = llm.build_model("groq", "openai/gpt-oss-120b", "data")
     assert groq_model.model_name == "openai/gpt-oss-120b" and groq_model.max_retries == 0
     assert groq_model.request_timeout == config.LLM_TIMEOUT_S and groq_model.reasoning_effort == "low"
+    assert groq_model.reasoning_format is None                       # gpt-oss: Groq's default
+    qwen = llm.build_model("groq", "qwen/qwen3.8-27b", "data")
+    assert qwen.reasoning_format == "parsed" and qwen.reasoning_effort == "low"   # "raw" + tools is a 400
     gemini = llm.build_model("gemini", config.FALLBACK_MODEL, "report")
     assert gemini.temperature == config.ROLE_TEMPERATURE["report"]
+    cf = llm.build_model("cloudflare", "@cf/openai/gpt-oss-120b", "doc")
+    assert cf.model_name == "@cf/openai/gpt-oss-120b" and cf.max_retries == 0
+    assert cf.openai_api_base.endswith("/accounts/test-account/ai/v1") and cf.use_responses_api is False
+    assert cf.reasoning_effort == "low" and cf.max_tokens == config.ROLE_MAX_TOKENS["doc"]
+    payload = cf._get_request_payload([HumanMessage("hi")])
+    assert "input" not in payload and payload["messages"][0]["content"] == "hi"   # chat completions format
+
+
+def test_pacer_waits_when_the_wait_is_short(fakes, clock):
+    llm.record_tokens("groq", "openai/gpt-oss-120b", 7800)        # at t=1000
+    clock.t += 52                                                 # it leaves the window in 8 s
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [ok("120b after a wait")])
+    response = llm.invoke_llm("data", [HumanMessage("hi")])
+    assert clock.slept == [pytest.approx(8.0)] and response.model == "openai/gpt-oss-120b"
+    assert len(response.calls) == 1
+
+
+def test_pacer_falls_back_when_the_wait_is_longer_than_10_seconds(fakes, clock):
+    llm.record_tokens("groq", "openai/gpt-oss-120b", 7800)
+    clock.t += 10                                                 # 50 s to go: too long
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("from qwen")])
+    response = llm.invoke_llm("data", [HumanMessage("hi")])
+    assert clock.slept == [] and response.model == "qwen/qwen3.8-27b"
+    paced = response.calls[0]
+    assert (paced.model, paced.ok, paced.latency_ms) == ("openai/gpt-oss-120b", False, 0)
+    assert paced.error.startswith("Paced: ~400 tokens, would wait 50s")
+
+
+def test_pacer_skips_groq_for_a_call_bigger_than_the_limit(fakes, clock):
+    fakes["gemini-3.5-flash-lite"] = FakeModel("gemini", [ok("from gemini")])
+    response = llm.invoke_llm("data", [HumanMessage("x" * 40_000)])   # ~10,400 tokens > 8,000
+    assert response.calls[-1].provider == "gemini" and clock.slept == []
+    assert [c.error.endswith("too large for its limit") for c in response.calls[:-1]] == [True] * 3
+
+
+def test_pacer_counts_tokens_per_model_and_cached_tokens_are_free(fakes, clock):
+    reply = ok(tokens_in=2000, tokens_out=50)
+    reply.usage_metadata["input_token_details"] = {"cache_read": 1536}
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [reply])
+    llm.invoke_llm("data", [HumanMessage("hi")])
+    assert [t for _w, t in llm._window[("groq", "openai/gpt-oss-120b")]] == [514]
+    assert ("groq", "openai/gpt-oss-20b") not in llm._window
+    assert llm.pacer_wait("gemini", "gemini-3.5-flash-lite", 99_999) == 0.0    # not paced
+    assert llm.pacer_wait("cloudflare", "@cf/openai/gpt-oss-120b", 99_999) == 0.0
+
+
+def test_a_429_fills_the_window_for_a_minute(fakes, clock):
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [rate_limit_429()])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("q1"), ok("q2")])
+    llm.invoke_llm("data", [HumanMessage("1")])                 # no request scope
+    second = llm.invoke_llm("data", [HumanMessage("2")])        # 120b is still full: paced, not called
+    assert fakes["openai/gpt-oss-120b"].invocations == 1 and second.calls[0].error.startswith("Paced")
+
+
+def test_request_scope_reaches_langgraph_nodes():
+    """The graph's request scope must be visible (and shared) inside nodes, which run the agents."""
+    from typing import TypedDict
+    from langgraph.graph import END, START, StateGraph
+
+    class S(TypedDict):
+        n: int
+
+    def node(state):
+        llm._rate_limited.get().add(("groq", "seen-in-node"))
+        return {"n": state["n"] + 1}
+
+    g = StateGraph(S)
+    g.add_node("a", node)
+    g.add_edge(START, "a")
+    g.add_edge("a", END)
+    with llm.request_scope():
+        g.compile().invoke({"n": 0})
+        assert ("groq", "seen-in-node") in llm._rate_limited.get()
+
+
+def test_api_error_details_are_kept_and_scrubbed(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "secret-token-123")
+    exc = openai.BadRequestError("Error code: 400", response=httpx.Response(400, request=REQUEST),
+                                 body={"errors": [{"message": "assistant content must be a string",
+                                                   "token": "secret-token-123"}]})
+    error = llm._short_error(exc)
+    assert error.startswith("BadRequestError: Error code: 400 | ") and "must be a string" in error
+    assert "secret-token-123" not in error and "[redacted]" in error
+
+
+def test_cloudflare_sends_empty_string_content_for_tool_call_messages(keys):
+    from langchain_core.messages import SystemMessage, ToolMessage
+    cf = llm.build_model("cloudflare", "@cf/openai/gpt-oss-120b", "data")
+    call = AIMessage("", tool_calls=[{"name": "analyse", "args": {"operation": "rank"}, "id": "t1", "type": "tool_call"}])
+    payload = cf._get_request_payload([SystemMessage("s"), HumanMessage("q"), call,
+                                       ToolMessage('{"r":1}', tool_call_id="t1", name="analyse")])
+    assistant = payload["messages"][2]
+    assert assistant["role"] == "assistant" and assistant["content"] == "" and assistant["tool_calls"]
+    assert payload["messages"][3] == {"content": '{"r":1}', "role": "tool", "tool_call_id": "t1"}

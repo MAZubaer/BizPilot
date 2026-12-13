@@ -331,11 +331,32 @@ def test_original_request_reaches_every_step(world):
 
 def test_a_full_rule_list_reaches_the_next_step_uncut(world):
     rules = " ".join(f"Rule {i}: orders above {i},00,000 BDT need approval level {i} (Procurement Policy, "
-                     f"Section 3.{i})." for i in range(1, 13))
-    assert 1_000 < len(rules) < config.STEP_CONTEXT_MAX_CHARS - 150
+                     f"Section 3.{i})." for i in range(1, 12))
+    assert 1_000 < len(rules) <= config.STEP_CONTEXT_MAX_CHARS
     world.replies["routing"] = [plan(("doc", "List all procurement rules"), ("data", "Check POs against step 1"))]
     world.doc_answers.append(doc_out(rules))
     world.data_answers.append(data_out("ok"))
     world.replies["final"] = ["ok"]
     world.turn("Did any purchase orders break the procurement policy?")
-    assert rules in world.agent_calls[1]["context"]
+    assert rules in world.agent_calls[1]["context"]                     # the header does not eat the limit
+    world.replies["routing"] = [plan(("doc", "List all procurement rules"), ("data", "Check POs against step 1"))]
+    world.doc_answers.append(doc_out(rules + " " + "x" * 500))
+    world.data_answers.append(data_out("ok"))
+    world.replies["final"] = ["ok"]
+    world.turn("Again, with a longer rule list")
+    assert world.agent_calls[3]["context"].endswith(f"Result: {(rules + ' ' + 'x' * 500)[:config.STEP_CONTEXT_MAX_CHARS]}")
+
+
+def test_final_answer_numbers_are_checked_against_what_the_agents_saw(world):
+    """A number in a step's hidden rows (not in its 30-row view) does not count for the final answer."""
+    request = "Did any purchase orders break the procurement policy?"
+    world.replies["routing"] = [plan(("doc", "List ALL procurement rules"), ("data", "Check every PO against step 1"))]
+    world.doc_answers.append(doc_out("Above BDT 5,00,000 a Director approves (Procurement Policy, Section 3.1)."))
+    full = {"sql": "SELECT id FROM purchase_orders", "rows": [{"id": i} for i in range(1, 201)], "row_count": 200}
+    out = data_out("PO 113 broke the approval rule.", results={"r1": full})
+    out["tool_calls"][0]["view"] = {"result_id": "r1", "sql": full["sql"], "rows": [{"id": i} for i in range(1, 31)]
+                                    + [{"id": 113}], "total_rows": 200}
+    world.data_answers.append(out)
+    world.replies["final"] = ["PO 113 and PO 103 broke the approval rule (Procurement Policy, Section 3.1)."]
+    result = world.turn(request)
+    assert result["unverified_numbers"] == ["103"]          # 103 is only in the hidden rows
