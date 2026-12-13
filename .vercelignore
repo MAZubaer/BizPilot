@@ -1,0 +1,18 @@
+# Files never uploaded to Vercel (based on Vercel's python-nextjs-starter).
+# Note: unlike the starter we do NOT ignore *.db, because backend/data/nobo.db
+# (fictional data, M1) must be deployed with the backend.
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.env*
+!**/.env.example
+**/tests
+backend/eval
+backend/mcp_server
+docs
+
+# Private docs (also in .gitignore)
+CLAUDE.md
+PLAN.md

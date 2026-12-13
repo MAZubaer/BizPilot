@@ -11,9 +11,10 @@ const nextConfig: NextConfig = {
     },
   },
 
-  // Local dev only: forward /api/* to FastAPI (uvicorn on port 8000), so the
-  // browser code can always call relative URLs like "/api/health".
-  // On Vercel, vercel.json sends /api/* to the Python service before Next.js.
+  // Local dev with `npm run dev` only: forward /api/* to FastAPI (uvicorn on
+  // port 8000), so the browser code can always call relative URLs like "/api/health".
+  // On Vercel (and with `vercel dev`), the rewrite in vercel.json sends /api/*
+  // to the backend service before Next.js sees the request.
   async rewrites() {
     if (process.env.NODE_ENV !== "development") return [];
     return [

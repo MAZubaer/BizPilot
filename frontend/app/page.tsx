@@ -13,19 +13,20 @@ export default function Home() {
   const [streamStatus, setStreamStatus] = useState("");
   const [streamBusy, setStreamBusy] = useState(false);
 
-  async function checkHealth() {
+  // GET a JSON endpoint and show the result (used by both health buttons).
+  async function checkJson(path: string) {
     setHealthBusy(true);
-    setHealth("Loading...");
+    setHealth(`GET ${path} ...`);
     try {
-      const res = await fetch("/api/health", { cache: "no-store" });
+      const res = await fetch(path, { cache: "no-store" });
       const text = await res.text();
       try {
-        setHealth(JSON.stringify(JSON.parse(text), null, 2));
+        setHealth(`GET ${path}\n${JSON.stringify(JSON.parse(text), null, 2)}`);
       } catch {
-        setHealth(`HTTP ${res.status}\n${text}`); // not JSON (e.g. an error page)
+        setHealth(`GET ${path} -> HTTP ${res.status}\n${text}`); // not JSON (e.g. an error page)
       }
     } catch (err) {
-      setHealth(`Request failed: ${String(err)}`);
+      setHealth(`GET ${path} failed: ${String(err)}`);
     } finally {
       setHealthBusy(false);
     }
@@ -63,10 +64,15 @@ export default function Home() {
       <p className="mt-1 text-sm opacity-70">M0 smoke test: backend health and streaming</p>
 
       <section className="mt-8">
-        <button className={button} onClick={checkHealth} disabled={healthBusy}>
-          Check health
-        </button>
-        <pre className={panel}>{health || "Click the button to call /api/health"}</pre>
+        <div className="flex flex-wrap gap-3">
+          <button className={button} onClick={() => checkJson("/api/health")} disabled={healthBusy}>
+            Check health
+          </button>
+          <button className={button} onClick={() => checkJson("/api/health/llm")} disabled={healthBusy}>
+            Check LLM (Groq)
+          </button>
+        </div>
+        <pre className={panel}>{health || "Health = backend is up (free). LLM = one tiny Groq call."}</pre>
       </section>
 
       <section className="mt-8">

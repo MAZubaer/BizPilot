@@ -1,6 +1,6 @@
 # Local development and tests only (not deployed).
 -r requirements.txt
 uvicorn==0.56.0
-python-dotenv          # lets "uvicorn --env-file .env" load your keys
+python-dotenv          # lets "uvicorn --env-file ../.env" load your keys
 pytest==9.2.0
 httpx==0.29.0          # needed by FastAPI's TestClient

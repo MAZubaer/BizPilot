@@ -1,11 +1,15 @@
 """BizPilot backend entry point (FastAPI).
 
-On Vercel this runs as the "backend" service (see vercel.json); locally run it with
-    uvicorn api.index:app --reload --port 8000
+On Vercel this is the "backend" service: vercel.json sets root "backend/" and
+entrypoint "app.main:app", and rewrites /api/* here. The service receives the
+full path, so every route below starts with /api.
 
-M0 only has two smoke-test endpoints:
-  GET /api/health    -> proves langgraph + pandas fit in the bundle and Groq answers
-  GET /api/sse-test  -> proves Server-Sent Events stream through Vercel unbuffered
+Run locally (from backend/):  uvicorn app.main:app --reload --port 8000
+
+M0 smoke-test endpoints:
+  GET /api/health      -> liveness only, no LLM or DB call (cheap, safe to poll)
+  GET /api/health/llm  -> imports langgraph + pandas and makes one tiny Groq call
+  GET /api/sse-test    -> proves Server-Sent Events stream through Vercel unbuffered
 """
 
 import asyncio
@@ -19,9 +23,15 @@ from fastapi.responses import StreamingResponse
 from groq import Groq
 from langgraph.graph import StateGraph  # noqa: F401  (imported only to prove it installs and loads)
 
-from backend import config
+from app import config
 
 app = FastAPI(title="BizPilot API")
+
+
+@app.get("/api/health")
+def health() -> dict:
+    """Liveness check. Never calls the LLM or a database, so it costs nothing."""
+    return {"status": "ok"}
 
 
 def ping_groq() -> None:
@@ -38,10 +48,10 @@ def ping_groq() -> None:
     )
 
 
-@app.get("/api/health")
-def health() -> dict:
-    # Touch pandas so a broken install fails here, not later.
-    pd.DataFrame({"ok": [1]})
+@app.get("/api/health/llm")
+def health_llm() -> dict:
+    """Check the AI stack: pandas works and Groq answers. Uses a little LLM quota."""
+    pd.DataFrame({"ok": [1]})  # a broken pandas install fails here, not later
 
     start = time.perf_counter()
     try:

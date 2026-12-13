@@ -2,18 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "frontend": {
-      "root": ".",
+      "root": "frontend/",
       "framework": "nextjs"
     },
     "backend": {
-      "root": ".",
+      "root": "backend/",
       "framework": "fastapi",
-      "entrypoint": "api.index:app",
-      "functions": {
-        "api/index.py": {
-          "excludeFiles": "{node_modules/**,.next/**,app/**,lib/**,public/**,tests/**,eval/**,docs/**,.venv/**,**/__pycache__/**}"
-        }
-      }
+      "entrypoint": "app.main:app"
     }
   },
   "rewrites": [

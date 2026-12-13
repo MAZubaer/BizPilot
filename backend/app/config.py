@@ -22,7 +22,7 @@ EMBEDDING_DIM = 768
 LLM_TIMEOUT_S = 30
 
 # --- M0 smoke test ---
-HEALTH_MODEL = SUPERVISOR_MODEL  # cheapest model, separate quota from the 120b
+HEALTH_MODEL = SUPERVISOR_MODEL  # for /api/health/llm; cheapest model, separate quota from the 120b
 HEALTH_MAX_TOKENS = 64           # tiny reply; just proves the key and model work
 SSE_TEST_EVENTS = 5
 SSE_TEST_INTERVAL_S = 1.0
