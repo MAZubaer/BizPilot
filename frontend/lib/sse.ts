@@ -1,6 +1,8 @@
 // Minimal Server-Sent Events reader built on fetch().
 // We use fetch instead of EventSource because EventSource auto-reconnects when the
-// stream ends and cannot send POST bodies (needed later for /api/chat).
+// stream ends and cannot send POST bodies (needed for /api/chat and /api/approve).
+
+import type { ChatEvent } from "./types";
 
 export type SSEEvent = { event: string; data: string };
 
@@ -25,8 +27,9 @@ export async function* readSSE(res: Response): AsyncGenerator<SSEEvent> {
   }
 }
 
-/** Turn one "event: x\ndata: y" block into {event, data}. */
-function parseBlock(block: string): SSEEvent | null {
+/** Turn one "event: x\ndata: y" block into {event, data}. Comment-only blocks
+ * (": heartbeat", sent every 10 s to keep proxies from closing the stream) give null. */
+export function parseBlock(block: string): SSEEvent | null {
   let event = "message";
   const data: string[] = [];
   for (const line of block.split("\n")) {
@@ -34,4 +37,18 @@ function parseBlock(block: string): SSEEvent | null {
     else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
   }
   return data.length ? { event, data: data.join("\n") } : null;
+}
+
+const KNOWN = new Set(["trace", "chart", "sources", "approval", "token", "error", "done"]);
+
+/** The BizPilot events of a stream, with their JSON data parsed. Unknown or broken events are skipped. */
+export async function* readChatEvents(res: Response): AsyncGenerator<ChatEvent> {
+  for await (const { event, data } of readSSE(res)) {
+    if (!KNOWN.has(event)) continue;
+    try {
+      yield { event, data: JSON.parse(data) } as ChatEvent;
+    } catch {
+      // not JSON: ignore rather than show raw text
+    }
+  }
 }

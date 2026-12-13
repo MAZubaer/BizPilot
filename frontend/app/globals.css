@@ -1,24 +1,141 @@
 @import "tailwindcss";
 
+/* Dark mode follows the data-theme attribute on <html> (set before paint by the script in layout.tsx). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Colour tokens. Text colours keep at least 4.5:1 contrast on their surfaces in both themes. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;
+  --border: #dfe3e8;
+  --fg: #151a21;
+  --muted: #566070;
+  --accent: #2357d6;
+  --on-accent: #ffffff;
+  --accent-text: #1f4fc4;
+  --accent-soft: #eaf0ff;
+  --focus: #2357d6;
+  --warn-bg: #fff6e5;
+  --warn-fg: #7a4a00;
+  --warn-border: #f0d49a;
+  --danger-bg: #fdeded;
+  --danger-fg: #a11d1d;
+  --danger-border: #f2c1c1;
+  --ok-bg: #e8f6ee;
+  --ok-fg: #165c35;
+  --ok-border: #b9e2c9;
+  /* Chart series: the validated reference palette (fixed order, light steps). */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+  --grid: #e6e9ee;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1116;
+  --surface: #161a21;
+  --surface-2: #1e232c;
+  --border: #2d333d;
+  --fg: #e7eaef;
+  --muted: #9ba5b4;
+  --accent: #2f63e0;
+  --on-accent: #ffffff;
+  --accent-text: #93b4ff;
+  --accent-soft: #1b2640;
+  --focus: #93b4ff;
+  --warn-bg: #2a2111;
+  --warn-fg: #f3c46d;
+  --warn-border: #5a4520;
+  --danger-bg: #2c1617;
+  --danger-fg: #ff9c9c;
+  --danger-border: #5d2a2b;
+  --ok-bg: #12261a;
+  --ok-fg: #82d9a5;
+  --ok-border: #24503a;
+  /* Same eight hues, stepped for the dark surface. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
+  --grid: #262c35;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-fg: var(--warn-fg);
+  --color-warn-border: var(--warn-border);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-fg: var(--danger-fg);
+  --color-danger-border: var(--danger-border);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-fg: var(--ok-fg);
+  --color-ok-border: var(--ok-border);
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: system-ui, Arial, Helvetica, sans-serif;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+}
+
+/* One visible focus ring for every interactive element (keyboard users). */
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Markdown answers and report previews (react-markdown output). */
+.md {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.md > * + * { margin-top: 0.6rem; }
+.md h1 { font-size: 1.25rem; font-weight: 650; }
+.md h2 { font-size: 1.1rem; font-weight: 650; margin-top: 1rem; }
+.md h3 { font-size: 1rem; font-weight: 650; margin-top: 0.8rem; }
+.md ul { list-style: disc; padding-left: 1.25rem; }
+.md ol { list-style: decimal; padding-left: 1.25rem; }
+.md li + li { margin-top: 0.2rem; }
+.md strong { font-weight: 650; }
+.md a { color: var(--accent-text); text-decoration: underline; }
+.md code {
+  font-size: 0.85em;
+  background: var(--surface-2);
+  border-radius: 4px;
+  padding: 0.1rem 0.3rem;
+}
+.md pre { background: var(--surface-2); border-radius: 8px; padding: 0.75rem; overflow-x: auto; }
+.md blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted); }
+.md hr { border-color: var(--border); }
+.md .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
+.md table { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.md th { background: var(--surface-2); font-weight: 600; text-align: left; }
+.md th, .md td { padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.md tr:last-child td { border-bottom: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
