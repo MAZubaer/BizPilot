@@ -35,3 +35,46 @@ CREATE TABLE IF NOT EXISTS reports (
     decided_at    TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS reports_session_idx ON reports (session_id);
+
+-- M6: shared token pacer (app/pacer.py). One row per LLM call; rows older than 2 minutes are
+-- deleted on each insert, so the table stays tiny.
+CREATE TABLE IF NOT EXISTS llm_token_usage (
+    id         BIGSERIAL PRIMARY KEY,
+    provider   TEXT NOT NULL,
+    model      TEXT NOT NULL,
+    tokens     INT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS llm_token_usage_model_time_idx ON llm_token_usage (provider, model, created_at);
+
+-- M6: one row per graph node, LLM call and tool call of a request (PLAN.md 6.6). Short summaries
+-- only: never prompts, keys or full tool results.
+CREATE TABLE IF NOT EXISTS traces (
+    id             BIGSERIAL PRIMARY KEY,
+    session_id     TEXT NOT NULL,
+    request_id     TEXT NOT NULL,
+    step           INT NOT NULL,          -- order within the request
+    kind           TEXT NOT NULL,         -- node | llm | tool
+    agent          TEXT NOT NULL,         -- supervisor, data, doc, report, final, run_step, ...
+    tool           TEXT,
+    input_summary  TEXT,
+    output_summary TEXT,
+    model          TEXT,
+    tokens_in      INT,
+    tokens_out     INT,
+    tokens_cached  INT,
+    latency_ms     INT,
+    error          TEXT,
+    created_at     TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS traces_request_idx ON traces (request_id, step);
+
+-- M6: per-IP rate limit (app/ratelimit.py). The IP is stored as a SHA-256 hash; rows older
+-- than a day are deleted on each insert.
+CREATE TABLE IF NOT EXISTS rate_limit_hits (
+    id         BIGSERIAL PRIMARY KEY,
+    ip_hash    TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS rate_limit_hits_ip_time_idx ON rate_limit_hits (ip_hash, created_at);
+CREATE INDEX IF NOT EXISTS rate_limit_hits_time_idx ON rate_limit_hits (created_at);

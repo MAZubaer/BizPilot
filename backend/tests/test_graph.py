@@ -317,6 +317,13 @@ def test_report_and_final_prompts_forbid_unchecked_claims():
     assert 'never say something was checked or is fine (e.g. "all orders had the required' in final_prompt()
 
 
+def test_report_issues_and_risks_only_from_step_results():
+    prompt = report_prompt()
+    assert "each one a point the step results show" in prompt
+    assert "No speculation about causes or possible risks the results do not show." in prompt
+    assert 'Never guess why something happened (e.g. "possible supply chain constraints")' in prompt
+
+
 def test_original_request_reaches_every_step(world):
     request = "Did any purchase orders break the procurement policy?"
     world.replies["routing"] = [plan(("doc", "List ALL procurement rules for purchase orders"),

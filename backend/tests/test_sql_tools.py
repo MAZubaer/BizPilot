@@ -76,7 +76,7 @@ def test_select_returns_rows_columns_and_llm_view():
 
 
 def test_limit_added_when_missing_and_row_cap():
-    result = sql_query("SELECT * FROM sales")
+    result = sql_query("SELECT * FROM sales WHERE units_sold >= 0")
     assert result["sql"].endswith(f"LIMIT {config.SQL_MAX_ROWS + 1}")
     assert result["row_count"] == config.SQL_MAX_ROWS == 200
     assert result["truncated"] is True and "note" in result
@@ -86,13 +86,13 @@ def test_limit_added_when_missing_and_row_cap():
 
 
 def test_existing_limit_is_kept():
-    result = sql_query("SELECT * FROM sales LIMIT 5")
+    result = sql_query("SELECT * FROM sales WHERE units_sold >= 0 LIMIT 5")
     assert result["sql"].endswith("LIMIT 5") and result["row_count"] == 5
     assert result["truncated"] is False
 
 
 def test_row_cap_applies_even_with_a_big_limit():
-    result = sql_query("SELECT * FROM sales LIMIT 5000")
+    result = sql_query("SELECT * FROM sales WHERE units_sold >= 0 LIMIT 5000")
     assert result["row_count"] == 200 and result["truncated"] is True
 
 
@@ -108,7 +108,7 @@ def test_long_query_is_stopped_by_timeout(monkeypatch):
 
 def test_sqlite_errors_are_explained():
     with pytest.raises(ToolError, match="no such column: nope"):
-        sql_query("SELECT nope FROM sales")
+        sql_query("SELECT nope FROM sales WHERE units_sold > 0")
     with pytest.raises(ToolError, match="unique"):
         sql_query("SELECT id, id FROM regions")
 
@@ -127,3 +127,33 @@ def test_describe_table():
 def test_describe_unknown_table_is_rejected(name):
     with pytest.raises(ToolError, match="Unknown table"):
         describe_table(name)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT * FROM purchase_orders",
+    "SELECT id, amount_bdt FROM purchase_orders ORDER BY amount_bdt DESC",
+    "SELECT * FROM sales LIMIT 50",
+    "SELECT * FROM (SELECT * FROM sales) AS t WHERE t.units_sold > 0",          # the inner SELECT reads all
+    "SELECT p.id FROM purchase_orders p JOIN divisions d ON d.id = p.division_id",
+])
+def test_whole_table_reads_of_large_tables_are_rejected(sql):
+    with pytest.raises(ToolError, match="^Filter in SQL: add WHERE or GROUP BY"):
+        sql_query(sql)
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT id FROM purchase_orders WHERE amount_bdt > 500000 AND approved_by_role = 'Manager'",
+    "SELECT region_id, SUM(revenue_bdt) AS r FROM sales GROUP BY region_id",
+    "SELECT COUNT(*) AS n, MAX(amount_bdt) AS m FROM purchase_orders",
+    "SELECT * FROM divisions",                                                   # small tables are fine
+    "SELECT name FROM products WHERE division_id IN (SELECT DISTINCT division_id FROM purchase_orders WHERE id < 5)",
+])
+def test_filtered_or_aggregated_queries_are_allowed(sql):
+    assert sql_query(sql)["row_count"] >= 1
+
+
+def test_analyse_source_sql_is_not_affected_by_the_filter_rule():
+    from app.tools.analyse import analyse
+    out = analyse({"operation": "sum", "metric": "amount_bdt", "group_by": ["approved_by_role"],
+                   "source_sql": "SELECT * FROM purchase_orders"})
+    assert len(out["table"]) == 3

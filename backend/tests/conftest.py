@@ -18,3 +18,14 @@ if ENV_FILE.exists():
     for name in ("DATABASE_URL", "DATABASE_URL_DIRECT"):
         if values.get(name) and not os.environ.get(name):
             os.environ[name] = values[name]
+
+
+import pytest  # noqa: E402
+
+from app import config  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _in_process_pacer(monkeypatch):
+    """Unit tests use the in-process token pacer; the Neon pacer test switches the shared one on."""
+    monkeypatch.setattr(config, "PACER_SHARED", False)

@@ -6,24 +6,37 @@ full path, so every route below starts with /api.
 
 Run locally (from backend/):  uvicorn app.main:app --reload --port 8000
 
-M0 smoke-test endpoints:
-  GET /api/health      -> liveness only, no LLM or DB call (cheap, safe to poll)
-  GET /api/health/llm  -> imports langgraph + pandas and makes one tiny Groq call
-  GET /api/sse-test    -> proves Server-Sent Events stream through Vercel unbuffered
+Endpoints (PLAN.md 6.7):
+  GET  /api/health        liveness only, no LLM or DB call (cheap, safe to poll)
+  GET  /api/health/llm    imports langgraph + pandas and makes one tiny Groq call
+  GET  /api/sse-test      M0: proves Server-Sent Events stream through Vercel unbuffered
+  POST /api/chat          {session_id, message} -> SSE (app/streaming.py)
+  POST /api/approve       {session_id, report_id, decision, note?} -> resumes the graph, same SSE
+  GET  /api/traces        ?request_id= -> the trace rows of one request
+  GET  /api/reports/{id}  a report's markdown and status
+  GET  /api/samples       the sample questions for the empty screen
+Guardrails here: request validation (message length, id formats) and the per-IP rate limit.
 """
 
 import asyncio
 import json
 import os
 import time
+from typing import Literal
 
 import pandas as pd
-from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+import psycopg
+from fastapi import FastAPI, Path, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, StreamingResponse
 from groq import Groq
-from langgraph.graph import StateGraph  # noqa: F401  (imported only to prove it installs and loads)
+from pydantic import BaseModel, Field, field_validator
 
-from app import config
+from app import config, graph, ratelimit, tracing
+from app.db import NeonError
+from app.streaming import stream_request
+from app.tools.common import ToolError
+from app.tools.reports import get_report
 
 app = FastAPI(title="BizPilot API")
 
@@ -82,15 +95,97 @@ async def _sse_events():
             await asyncio.sleep(config.SSE_TEST_INTERVAL_S)
 
 
+# no-transform stops proxies (incl. the Next.js dev proxy) from gzipping, which would buffer
+# the stream until it ends.
+SSE_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
+
+
 @app.get("/api/sse-test")
 def sse_test() -> StreamingResponse:
-    return StreamingResponse(
-        _sse_events(),
-        media_type="text/event-stream",
-        headers={
-            # no-transform stops proxies (incl. the Next.js dev proxy) from gzipping,
-            # which would buffer the stream until it ends.
-            "Cache-Control": "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-        },
-    )
+    return StreamingResponse(_sse_events(), media_type="text/event-stream", headers=SSE_HEADERS)
+
+
+# ----------------------------------------------------------------------------- M6: chat API
+
+class ChatRequest(BaseModel):
+    session_id: str = Field(pattern=config.SESSION_ID_PATTERN)
+    message: str = Field(max_length=config.MAX_MESSAGE_CHARS)
+
+    @field_validator("message")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("the message is empty")
+        return value.strip()
+
+
+class ApproveRequest(BaseModel):
+    session_id: str = Field(pattern=config.SESSION_ID_PATTERN)
+    report_id: str = Field(pattern=config.REPORT_ID_PATTERN)
+    decision: Literal["approve", "reject"]
+    note: str | None = Field(default=None, max_length=500)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """A short, readable 422 instead of FastAPI's full error list."""
+    first = exc.errors()[0]
+    field = ".".join(str(part) for part in first["loc"] if part not in ("body", "query", "path"))
+    return JSONResponse({"error": f"Invalid {field or 'request'}: {first['msg']}"}, status_code=422)
+
+
+def client_ip(request: Request) -> str:
+    """Vercel puts the real client IP first in X-Forwarded-For."""
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def rate_limited(request: Request) -> JSONResponse | None:
+    message = ratelimit.check_and_count(client_ip(request))
+    return JSONResponse({"error": message}, status_code=429) if message else None
+
+
+@app.post("/api/chat", response_model=None)
+def chat(body: ChatRequest, request: Request) -> StreamingResponse | JSONResponse:
+    if limited := rate_limited(request):
+        return limited
+    run = lambda: graph.run_turn(body.session_id, message=body.message)   # noqa: E731
+    return StreamingResponse(stream_request(body.session_id, run), media_type="text/event-stream",
+                             headers=SSE_HEADERS)
+
+
+@app.post("/api/approve", response_model=None)
+def approve(body: ApproveRequest, request: Request) -> StreamingResponse | JSONResponse:
+    if limited := rate_limited(request):
+        return limited
+    resume = {"decision": body.decision, "note": body.note}
+    run = lambda: graph.run_turn(body.session_id, resume=resume, report_id=body.report_id)   # noqa: E731
+    return StreamingResponse(stream_request(body.session_id, run), media_type="text/event-stream",
+                             headers=SSE_HEADERS)
+
+
+@app.get("/api/traces", response_model=None)
+def traces(request_id: str = Query(pattern=config.REQUEST_ID_PATTERN)) -> dict | JSONResponse:
+    try:
+        rows = tracing.read_traces(request_id)
+    except (NeonError, psycopg.Error):
+        return JSONResponse({"error": "Traces are unavailable right now."}, status_code=503)
+    return {"request_id": request_id, "traces": rows}
+
+
+@app.get("/api/reports/{report_id}", response_model=None)
+def report(report_id: str = Path(pattern=config.REPORT_ID_PATTERN)) -> dict | JSONResponse:
+    try:
+        row = get_report(report_id)
+    except ToolError:
+        return JSONResponse({"error": "Reports are unavailable right now."}, status_code=503)
+    if row is None:
+        return JSONResponse({"error": "Report not found."}, status_code=404)
+    return row
+
+
+@app.get("/api/samples")
+def samples() -> dict:
+    return {"questions": config.SAMPLE_QUESTIONS}

@@ -1,7 +1,8 @@
 """Create the Neon schema. Safe to run twice (IF NOT EXISTS everywhere).
 
 Run from backend/:  .venv\\Scripts\\python -m scripts.init_neon
-1. scripts/init_neon.sql: the pgvector extension, `documents` (M4) and `reports` (M5).
+1. scripts/init_neon.sql: the pgvector extension, `documents` (M4), `reports` (M5),
+   `llm_token_usage`, `traces` and `rate_limit_hits` (M6).
 2. PostgresSaver.setup(): LangGraph's checkpoint tables for conversation memory (M5).
 Uses DATABASE_URL_DIRECT (non-pooled), loaded from the repo-root .env. Never prints the URL.
 """
@@ -15,6 +16,7 @@ from app.db import NeonError, connect_neon
 from app.memory import open_checkpointer
 
 SQL_PATH = Path(__file__).with_name("init_neon.sql")
+TABLES = ("documents", "reports", "llm_token_usage", "traces", "rate_limit_hits")
 
 
 def _columns(conn, table: str) -> str:
@@ -33,17 +35,17 @@ def main() -> int:
         with connect_neon(direct=True) as conn:
             version = conn.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'").fetchone()
             print(f"pgvector extension: version {version['extversion']}")
-            for table in ("documents", "reports"):
+            for table in TABLES:
                 print(f"{table} table: {_columns(conn, table)}")
             counts = {t: conn.execute(f"SELECT count(*) AS n FROM {t}").fetchone()["n"]   # fixed names only
-                      for t in ("documents", "reports")}
+                      for t in TABLES}
             checkpoint_tables = [r["table_name"] for r in conn.execute(
                 "SELECT table_name FROM information_schema.tables "
                 "WHERE table_schema = 'public' AND table_name LIKE 'checkpoint%%' ORDER BY table_name")]
     except NeonError as e:
         print(f"ERROR: {e}")
         return 1
-    print(f"rows: documents {counts['documents']}, reports {counts['reports']}")
+    print("rows: " + ", ".join(f"{t} {n}" for t, n in counts.items()))
     print(f"checkpointer tables: {', '.join(checkpoint_tables)}")
     print("Neon schema is ready.")
     return 0

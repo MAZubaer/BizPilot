@@ -120,7 +120,7 @@ def test_failed_repair_call_keeps_the_first_answer(fake_llm):
 
 
 def test_only_llm_view_is_sent_but_full_rows_are_returned(fake_llm):
-    fake = fake_llm([tool_call("sql_query", {"query": "SELECT * FROM sales"}, "c1"), AIMessage("Done.")])
+    fake = fake_llm([tool_call("sql_query", {"query": "SELECT * FROM sales WHERE units_sold >= 0"}, "c1"), AIMessage("Done.")])
     out = run_data_agent("Show me all sales rows")
     sent = json.loads(tool_messages(fake.seen[1]["messages"])[0].content)
     assert len(sent["rows"]) == config.LLM_MAX_ROWS == 30
@@ -297,7 +297,7 @@ def test_agent_sends_old_results_without_rows_but_checks_numbers_against_full_re
 def test_number_only_in_hidden_rows_is_flagged_and_repaired(fake_llm):
     """The model sees 30 of 200 PO rows; '103' exists only in the hidden rows, so it is a copying
     error (e.g. 113 -> 103) or a guess: flagged, and the repair turn fixes it."""
-    fake = fake_llm([tool_call("sql_query", {"query": "SELECT id FROM purchase_orders ORDER BY id"}, "c1"),
+    fake = fake_llm([tool_call("sql_query", {"query": "SELECT id FROM purchase_orders WHERE id > 0 ORDER BY id"}, "c1"),
                      AIMessage("PO 103 broke the rule."),
                      AIMessage("PO 13 broke the rule.")])
     out = run_data_agent("Which PO broke the rule?")
@@ -313,3 +313,15 @@ def test_prompt_says_filter_in_sql_and_one_query_per_rule():
     prompt = data_agent_prompt()
     assert "Filter in SQL (WHERE / GROUP BY): never fetch a whole table to look through it" in prompt
     assert "For a compliance check, write one query per rule that returns only the violating rows." in prompt
+
+
+def test_tool_calls_are_traced_with_short_summaries(fake_llm):
+    from app import tracing
+    fake_llm([tool_call(*TARGET_CALL, "c1"), AIMessage(GOOD_ANSWER)])
+    tracer = tracing.Tracer("session-0001", "a" * 32)
+    with tracing.active(tracer):
+        run_data_agent("Which region missed its target?")
+    [row] = tracer.rows                                       # the fake LLM emits no rows of its own
+    assert row["kind"] == "tool" and row["agent"] == "data" and row["tool"] == "analyse"
+    assert "compare_to_target" in row["input_summary"] and row["error"] is None
+    assert len(row["output_summary"]) <= config.TRACE_SUMMARY_CHARS

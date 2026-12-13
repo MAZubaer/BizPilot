@@ -7,7 +7,7 @@ import pytest
 from google.genai import errors as genai_errors
 from langchain_core.messages import AIMessage, HumanMessage
 
-from app import config, llm
+from app import config, llm, pacer
 
 REQUEST = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
 
@@ -70,9 +70,9 @@ class Clock:
 @pytest.fixture(autouse=True)
 def clock(monkeypatch):
     fake = Clock()
-    monkeypatch.setattr(llm, "_window", {})
-    monkeypatch.setattr(llm, "_now", fake.now)
-    monkeypatch.setattr(llm, "_sleep", fake.sleep)
+    monkeypatch.setattr(pacer, "_window", {})
+    monkeypatch.setattr(pacer, "_now", fake.now)
+    monkeypatch.setattr(pacer, "_sleep", fake.sleep)
     return fake
 
 
@@ -272,7 +272,7 @@ def test_real_model_objects_are_configured_from_config(keys):
 
 
 def test_pacer_waits_when_the_wait_is_short(fakes, clock):
-    llm.record_tokens("groq", "openai/gpt-oss-120b", 7800)        # at t=1000
+    pacer.record("groq", "openai/gpt-oss-120b", 7800)        # at t=1000
     clock.t += 52                                                 # it leaves the window in 8 s
     fakes["openai/gpt-oss-120b"] = FakeModel("120b", [ok("120b after a wait")])
     response = llm.invoke_llm("data", [HumanMessage("hi")])
@@ -281,7 +281,7 @@ def test_pacer_waits_when_the_wait_is_short(fakes, clock):
 
 
 def test_pacer_falls_back_when_the_wait_is_longer_than_10_seconds(fakes, clock):
-    llm.record_tokens("groq", "openai/gpt-oss-120b", 7800)
+    pacer.record("groq", "openai/gpt-oss-120b", 7800)
     clock.t += 10                                                 # 50 s to go: too long
     fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("from qwen")])
     response = llm.invoke_llm("data", [HumanMessage("hi")])
@@ -303,10 +303,10 @@ def test_pacer_counts_tokens_per_model_and_cached_tokens_are_free(fakes, clock):
     reply.usage_metadata["input_token_details"] = {"cache_read": 1536}
     fakes["openai/gpt-oss-120b"] = FakeModel("120b", [reply])
     llm.invoke_llm("data", [HumanMessage("hi")])
-    assert [t for _w, t in llm._window[("groq", "openai/gpt-oss-120b")]] == [514]
-    assert ("groq", "openai/gpt-oss-20b") not in llm._window
-    assert llm.pacer_wait("gemini", "gemini-3.5-flash-lite", 99_999) == 0.0    # not paced
-    assert llm.pacer_wait("cloudflare", "@cf/openai/gpt-oss-120b", 99_999) == 0.0
+    assert [t for _w, t in pacer._window[("groq", "openai/gpt-oss-120b")]] == [514]
+    assert ("groq", "openai/gpt-oss-20b") not in pacer._window
+    assert pacer.wait_seconds("gemini", "gemini-3.5-flash-lite", 99_999) == 0.0    # not paced
+    assert pacer.wait_seconds("cloudflare", "@cf/openai/gpt-oss-120b", 99_999) == 0.0
 
 
 def test_a_429_fills_the_window_for_a_minute(fakes, clock):
@@ -357,3 +357,18 @@ def test_cloudflare_sends_empty_string_content_for_tool_call_messages(keys):
     assistant = payload["messages"][2]
     assert assistant["role"] == "assistant" and assistant["content"] == "" and assistant["tool_calls"]
     assert payload["messages"][3] == {"content": '{"r":1}', "role": "tool", "tool_call_id": "t1"}
+
+
+def test_every_llm_attempt_is_traced_when_a_tracer_is_active(fakes):
+    from app import tracing
+    fakes["openai/gpt-oss-120b"] = FakeModel("120b", [rate_limit_429()])
+    fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [ok("from qwen", tokens_in=300, tokens_out=40)])
+    tracer = tracing.Tracer("session-0001", "a" * 32)
+    with tracing.active(tracer):
+        llm.invoke_llm("data", [HumanMessage("secret prompt text")])
+    failed, worked = tracer.rows
+    assert failed["kind"] == worked["kind"] == "llm" and failed["agent"] == "data"
+    assert failed["model"] == "openai/gpt-oss-120b" and "RateLimitError" in failed["error"]
+    assert worked["model"] == "qwen/qwen3.8-27b" and (worked["tokens_in"], worked["tokens_out"]) == (300, 40)
+    assert worked["error"] is None and tracer.total_tokens == 340
+    assert "secret prompt" not in str(tracer.rows)            # prompts are never stored

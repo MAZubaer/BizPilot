@@ -4,6 +4,7 @@ Model names, the as-of date and all limits live here only (see CLAUDE.md),
 so a renamed or retired model is a one-line change.
 """
 
+import os
 from datetime import date
 from pathlib import Path
 
@@ -50,7 +51,8 @@ GROQ_REASONING_FORMAT = {QWEN_MODEL: "parsed"}
 LLM_TIMEOUT_S = 30
 LLM_RETRIES = 1                # one retry on connection / server (5xx) errors; 429, 403, timeouts: next model
 LLM_RETRY_DELAY_S = 1.5
-LLM_CALL_LOG_SIZE = 500        # in-memory call records (Neon tracing comes in M6)
+LLM_CALL_LOG_SIZE = 500        # in-memory call records (Neon tracing: app/tracing.py)
+TRACE_SUMMARY_CHARS = 300      # input/output summary length in a trace row (never full prompts)
 LLM_MAX_ROWS = 30              # rows of any tool result sent to the LLM (full rows go to the UI)
 # Token pacer (Groq free tier: 8K tokens/minute per model). Before a call, if the model's tokens in
 # the last 60 s plus this call's estimate would pass the limit, wait if that takes at most
@@ -59,6 +61,8 @@ PACER_TOKENS_PER_MINUTE = {"groq": 8_000}   # providers not listed are not paced
 PACER_MAX_WAIT_S = 10
 PACER_CHARS_PER_TOKEN = 4      # rough input estimate from message length
 PACER_OUTPUT_ESTIMATE = 400    # expected output tokens of one call (incl. low-effort reasoning)
+PACER_SHARED = True            # counters in Neon (llm_token_usage) so all processes/instances share them
+PACER_NEON_RETRY_S = 60        # after a Neon error, use the in-process counter this long
 
 # --- Data agent ---
 DATA_AGENT_MAX_TOOL_CALLS = 4  # per question (PLAN.md 6.1)
@@ -90,6 +94,7 @@ NEON_CONNECT_TIMEOUT_S = 10
 
 # --- Tool limits (PLAN.md 6.2 and 6.8) ---
 SQL_MAX_ROWS = 200             # rows returned by sql_query (LIMIT added if missing)
+SQL_FILTER_REQUIRED_TABLES = {"sales", "purchase_orders"}   # sql_query must filter or aggregate these
 SQL_TIMEOUT_S = 5.0            # a query running longer than this is stopped
 SQL_MAX_LENGTH = 2_000         # characters
 ANALYSE_MAX_SOURCE_ROWS = 10_000  # rows analyse() may load from its source query
@@ -105,3 +110,21 @@ HEALTH_MODEL = SUPERVISOR_MODEL  # for /api/health/llm; cheapest model, separate
 HEALTH_MAX_TOKENS = 64           # tiny reply; just proves the key and model work
 SSE_TEST_EVENTS = 5
 SSE_TEST_INTERVAL_S = 1.0
+
+# --- API (PLAN.md 6.7, 6.8) ---
+SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"   # e.g. a UUID made by the frontend
+REPORT_ID_PATTERN = r"^rep_[0-9a-f]{12}$"
+REQUEST_ID_PATTERN = r"^[0-9a-f]{32}$"
+RATE_LIMIT_PER_10MIN = int(os.environ.get("RATE_LIMIT_PER_10MIN") or 20)   # per IP, chat + approve
+RATE_LIMIT_PER_DAY = 100                         # per IP, daily cap
+REQUEST_TIMEOUT_S = 270        # whole request; Vercel stops a function at 300 s
+SSE_HEARTBEAT_S = 10           # SSE comment line when no event for this long (keeps proxies open)
+TOKEN_CHUNK_CHARS = 24         # the verified answer is streamed in chunks of about this size
+SAMPLE_QUESTIONS = [           # PLAN.md 7, shown on the empty screen
+    "Which region missed its sales target last quarter, and by how much?",
+    "Show the monthly Textiles sales trend for 2026 as a line chart.",
+    "Which product's sales are falling? Compare the last 6 months.",
+    "What approval is needed for a purchase above 5 lakh taka?",
+    "Did any purchase orders break the procurement policy?",
+    "Prepare a one-page sales review for management for Q3 2026.",
+]

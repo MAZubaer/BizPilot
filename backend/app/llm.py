@@ -8,8 +8,8 @@ Groq models (each with its own free quota) -> Gemini Flash-Lite -> Cloudflare Wo
   - HTTP 403 (e.g. a paid-only model on a free plan) and timeouts: next model.
   - Connection and server (5xx) errors: retry once after a short delay, then the next model.
   - Any other error: the next model.
-  - Token pacer (Groq 8K tokens/minute per model): if a call would pass the limit, wait when that
-    takes <= PACER_MAX_WAIT_S, else go to the next model. Best effort, per process.
+  - Token pacer (app/pacer.py, Groq 8K tokens/minute per model, shared through Neon): if a call
+    would pass the limit, wait when that takes <= PACER_MAX_WAIT_S, else go to the next model.
 Every attempt (provider, model, tokens in/out/cached, latency, error) is recorded in memory;
 tracing to Neon comes in M6. Error texts are scrubbed of keys, account ids and URLs.
 """
@@ -18,7 +18,6 @@ import json
 import logging
 import os
 import re
-import threading
 import time
 from collections import deque
 from contextlib import contextmanager
@@ -33,7 +32,7 @@ from google.genai import errors as genai_errors
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_openai import ChatOpenAI
 
-from app import config
+from app import config, pacer, tracing
 
 Role = Literal["routing", "data", "doc", "report", "final"]
 log = logging.getLogger(__name__)
@@ -46,11 +45,6 @@ _logged_missing: set[str] = set()
 
 # Models that returned 429 during the current request (None = no request scope open).
 _rate_limited: ContextVar[set | None] = ContextVar("llm_rate_limited", default=None)
-
-# Token pacer: (provider, model) -> deque of (time, tokens) for calls in the last 60 s.
-_window: dict[tuple[str, str], deque] = {}
-_window_lock = threading.Lock()
-_now, _sleep = time.monotonic, time.sleep   # replaced in tests
 
 
 class LLMUnavailableError(RuntimeError):
@@ -86,6 +80,17 @@ class LLMResponse:
 
 
 CALL_LOG: deque[CallRecord] = deque(maxlen=config.LLM_CALL_LOG_SIZE)
+ROLE_AGENT = {"routing": "supervisor", "data": "data", "doc": "doc", "report": "report", "final": "final"}
+
+
+def _log(record: CallRecord, calls: list[CallRecord]) -> None:
+    """Keep an attempt's record: in the response, the in-memory log and the request trace."""
+    calls.append(record)
+    CALL_LOG.append(record)
+    tracing.emit(ROLE_AGENT[record.role], kind="llm", model=record.model, tokens_in=record.tokens_in,
+                 tokens_out=record.tokens_out, tokens_cached=record.tokens_cached,
+                 latency_ms=record.latency_ms, input_summary=f"{record.provider}, attempt {record.attempt}",
+                 error=record.error)
 
 
 @contextmanager
@@ -155,34 +160,6 @@ def estimate_tokens(messages: Sequence[BaseMessage], tools: list | None) -> int:
     return chars // config.PACER_CHARS_PER_TOKEN + config.PACER_OUTPUT_ESTIMATE
 
 
-def pacer_wait(provider: str, model: str, estimate: int) -> float | None:
-    """Seconds to wait before this call fits the model's tokens/minute (0 = now), or None if it never fits."""
-    limit = config.PACER_TOKENS_PER_MINUTE.get(provider)
-    if not limit:
-        return 0.0
-    if estimate > limit:
-        return None
-    with _window_lock:
-        window = _window.setdefault((provider, model), deque())
-        now = _now()
-        while window and now - window[0][0] >= 60:
-            window.popleft()
-        used = sum(tokens for _t, tokens in window)
-        wait = 0.0
-        for when, tokens in window:   # oldest first: the call fits once enough of them are 60 s old
-            if used + estimate <= limit:
-                break
-            used -= tokens
-            wait = when + 60 - now
-        return max(0.0, wait)
-
-
-def record_tokens(provider: str, model: str, tokens: int) -> None:
-    if provider in config.PACER_TOKENS_PER_MINUTE:
-        with _window_lock:
-            _window.setdefault((provider, model), deque()).append((_now(), tokens))
-
-
 def _status(exc: Exception) -> int | None:
     code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     return code if isinstance(code, int) else None
@@ -236,17 +213,16 @@ def invoke_llm(role: Role, messages: Sequence[BaseMessage], tools: list | None =
     errors: list[str] = []
     estimate = estimate_tokens(messages, tools)
     for provider, model_name in chain:
-        wait = pacer_wait(provider, model_name, estimate)
+        wait = pacer.wait_seconds(provider, model_name, estimate)
         if wait is None or wait > config.PACER_MAX_WAIT_S:   # would pass tokens/minute: next model
             reason = "too large for its limit" if wait is None else f"would wait {wait:.0f}s"
             record = CallRecord(role, provider, model_name, ok=False, latency_ms=0,
                                 error=f"Paced: ~{estimate} tokens, {reason}")
-            calls.append(record)
-            CALL_LOG.append(record)
+            _log(record, calls)
             errors.append(f"{model_name}: {record.error}")
             continue
         if wait:
-            _sleep(wait)
+            pacer.sleep(wait)
         model = build_model(provider, model_name, role)
         if tools:
             model = model.bind_tools(tools, tool_choice=tool_choice)
@@ -258,11 +234,10 @@ def invoke_llm(role: Role, messages: Sequence[BaseMessage], tools: list | None =
                 record = CallRecord(role, provider, model_name, ok=False, attempt=attempt,
                                     latency_ms=round((time.perf_counter() - start) * 1000),
                                     error=_short_error(exc))
-                calls.append(record)
-                CALL_LOG.append(record)
+                _log(record, calls)
                 if is_rate_limit(exc):
                     # Treat the model as full for a minute, and skip it for the rest of this request.
-                    record_tokens(provider, model_name, config.PACER_TOKENS_PER_MINUTE.get(provider, 0))
+                    pacer.record(provider, model_name, config.PACER_TOKENS_PER_MINUTE.get(provider, 0))
                     if (skip := _rate_limited.get()) is not None:
                         skip.add((provider, model_name))
                 if is_transient(exc) and attempt <= config.LLM_RETRIES:
@@ -278,9 +253,8 @@ def invoke_llm(role: Role, messages: Sequence[BaseMessage], tools: list | None =
                                 latency_ms=round((time.perf_counter() - start) * 1000),
                                 tokens_in=usage.get("input_tokens", 0),
                                 tokens_out=usage.get("output_tokens", 0), tokens_cached=cached)
-            calls.append(record)
-            CALL_LOG.append(record)
-            record_tokens(provider, model_name, record.tokens_in - cached + record.tokens_out)  # cached: free
+            _log(record, calls)
+            pacer.record(provider, model_name, record.tokens_in - cached + record.tokens_out)  # cached: free
             return LLMResponse(message, calls)
     raise LLMUnavailableError("All models failed: " + " | ".join(errors), calls)
 

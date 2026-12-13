@@ -22,7 +22,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field, ValidationError
 
-from app import config, llm
+from app import config, llm, tracing
 from app.guardrails import check_citations, matching_hits
 from app.prompts import doc_agent_prompt, with_context
 from app.tools.doc_search import doc_search
@@ -101,6 +101,9 @@ def run_tools(state: DocAgentState) -> dict:
                 content, status = f"ERROR: {e}", "error"
                 entry.update(ok=False, error=str(e))
         entry["latency_ms"] = round((time.perf_counter() - start) * 1000)
+        tracing.emit("doc", kind="tool", tool=call["name"], input_summary=call["args"].get("query"),
+                     output_summary=[f"{h['doc_name']} {h['section']}" for h in entry.get("hits", [])],
+                     latency_ms=entry["latency_ms"], error=entry.get("error"))
         messages.append(ToolMessage(content, tool_call_id=call["id"], name=call["name"], status=status))
         log.append(entry)
     return {"messages": messages, "tool_calls_used": used, "hits": hits, "tool_log": log}

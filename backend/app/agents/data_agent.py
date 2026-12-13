@@ -26,7 +26,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from app import config, llm
+from app import config, llm, tracing
 from app.guardrails import check_numbers
 from app.prompts import data_agent_prompt, with_context
 from app.tools.analyse import analyse
@@ -236,11 +236,25 @@ def run_tools(state: DataAgentState) -> dict:
             content, status = {"error": f"The tool failed: {type(e).__name__}: {e}"}, "error"
             entry.update(ok=False, error=content["error"])
         entry["latency_ms"] = round((time.perf_counter() - start) * 1000)
+        tracing.emit("data", kind="tool", tool=call["name"], input_summary=call["args"],
+                     output_summary=_tool_summary(content), latency_ms=entry["latency_ms"],
+                     error=entry.get("error"))
         messages.append(ToolMessage(json.dumps(content, default=str, separators=(",", ":")),
                                     tool_call_id=call["id"], name=call["name"], status=status))
         log.append(entry)
     return {"messages": messages, "tool_calls_used": used, "results": results, "seen": seen,
             "charts": charts, "tool_log": log}
+
+
+def _tool_summary(content: dict) -> str:
+    """One line for the trace: the result's summary or row count, never the rows themselves."""
+    if "error" in content:
+        return "error"
+    if "summary" in content and isinstance(content["summary"], str):
+        return content["summary"]
+    if "total_rows" in content:
+        return f"{content['total_rows']} rows"
+    return ", ".join(f"{k}={v}" for k, v in content.items() if k in ("result", "type", "points"))
 
 
 def _unverified(answer: str, results: dict) -> list[str]:

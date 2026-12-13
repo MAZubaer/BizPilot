@@ -19,16 +19,18 @@ State lives in the checkpointer (thread_id = session_id): Postgres on Neon in th
 (app.memory), InMemorySaver in tests. It holds plain JSON only.
 """
 
+import functools
 import operator
 import time
 from typing import Annotated, Literal, TypedDict
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.errors import GraphInterrupt
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field, ValidationError
 
-from app import config, llm
+from app import config, llm, tracing
 from app.agents.data_agent import run_data_agent
 from app.agents.doc_agent import run_doc_agent
 from app.agents.evidence import step_context, step_from_data, step_from_doc
@@ -66,6 +68,36 @@ def new_request(message: str) -> dict:
 
 
 # ----------------------------------------------------------------------------- nodes
+
+def traced(fn):
+    """Add one trace row per node run: its name, latency and a short summary of what it returned."""
+    @functools.wraps(fn)   # keeps the signature, so LangGraph still passes `config` to save_report
+    def wrapper(state, *args, **kwargs):
+        start = time.perf_counter()
+        try:
+            out = fn(state, *args, **kwargs)
+        except GraphInterrupt:   # approval: the graph pauses here
+            tracing.emit(fn.__name__, output_summary="paused for approval",
+                         latency_ms=round((time.perf_counter() - start) * 1000))
+            raise
+        tracing.emit(fn.__name__, output_summary=_node_summary(fn.__name__, out),
+                     latency_ms=round((time.perf_counter() - start) * 1000), error=out.get("error"))
+        return out
+    return wrapper
+
+
+def _node_summary(name: str, out: dict) -> str:
+    if name == "supervisor" and out.get("plan"):
+        return "; ".join(f"{s['agent']}: {s['question']}" for s in out["plan"]["steps"])
+    if name == "run_step":
+        step = out["steps"][-1]
+        return f"step {step['index']} ({step['agent']}) {'ok' if step['ok'] else 'failed'}: {step['answer_text']}"
+    if out.get("report"):
+        return f"report {out['report'].get('id') or ''} {out['report'].get('status') or 'written'}"
+    if out.get("final"):
+        return out["final"]["answer_text"]
+    return ""
+
 
 def supervisor(state: BizState) -> dict:
     if state["plan"] is None:   # first call: plan the request
@@ -162,12 +194,12 @@ def after_step(state: BizState) -> str:
 
 def build_graph() -> StateGraph:
     graph = StateGraph(BizState)
-    graph.add_node("supervisor", supervisor)
-    graph.add_node("run_step", run_step)
-    graph.add_node("report", report)
-    graph.add_node("save_report", save_report)
-    graph.add_node("approval", approval)
-    graph.add_node("final", final)
+    graph.add_node("supervisor", traced(supervisor))
+    graph.add_node("run_step", traced(run_step))
+    graph.add_node("report", traced(report))
+    graph.add_node("save_report", traced(save_report))
+    graph.add_node("approval", traced(approval))
+    graph.add_node("final", traced(final))
     graph.add_edge(START, "supervisor")
     graph.add_conditional_edges("supervisor", _after_steps, ["run_step", "report", "final"])
     graph.add_conditional_edges("run_step", after_step, ["supervisor", "run_step", "report", "final"])
@@ -186,8 +218,9 @@ BUILDER = build_graph()   # compiled per request with that request's checkpointe
 # ----------------------------------------------------------------------------- entry point
 
 def run_turn(session_id: str, message: str | None = None, resume: dict | None = None,
-             checkpointer=None) -> dict:
+             checkpointer=None, report_id: str | None = None) -> dict:
     """Run one user message, or resume a paused request with {decision, note?}.
+    With `report_id`, a resume only goes ahead if that is the report waiting for approval.
 
     Without `checkpointer`, a Neon connection is opened for this request only, so any
     process can continue any session: the state comes from the checkpointer alone."""
@@ -197,7 +230,7 @@ def run_turn(session_id: str, message: str | None = None, resume: dict | None = 
         return _error_output(session_id, f"The message must be 1 to {config.MAX_MESSAGE_CHARS} characters.")
     if checkpointer is None:
         with open_checkpointer() as saver:
-            return run_turn(session_id, message, resume, checkpointer=saver)
+            return run_turn(session_id, message, resume, checkpointer=saver, report_id=report_id)
 
     graph = BUILDER.compile(checkpointer=checkpointer)
     run_config = {"configurable": {"thread_id": session_id}, "recursion_limit": 60}
@@ -207,6 +240,9 @@ def run_turn(session_id: str, message: str | None = None, resume: dict | None = 
                              approval=pending[0].value)
     if resume is not None and not pending:
         return _error_output(session_id, "There is nothing waiting for approval in this session.")
+    if resume is not None and report_id and pending[0].value["report_id"] != report_id:
+        return _error_output(session_id, "That report is not the one waiting for approval in this session.",
+                             approval=pending[0].value)
 
     start = time.perf_counter()
     try:
