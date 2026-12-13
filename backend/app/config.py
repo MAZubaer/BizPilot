@@ -5,9 +5,17 @@ so a renamed or retired model is a one-line change.
 """
 
 from datetime import date
+from pathlib import Path
 
 # "Today" for the fictional data. "Last quarter" = Q3 2026, "last 6 months" = Jun-Nov 2026.
 AS_OF_DATE = date(2026, 11, 30)
+DATA_START_MONTH = "2025-01"  # first month of sales data; the last month is AS_OF_DATE's month
+
+# --- Data files (inside backend/, so Vercel bundles them with the backend service) ---
+DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+DB_PATH = DATA_DIR / "nobo.db"
+GROUND_TRUTH_PATH = DATA_DIR / "ground_truth.json"
+POLICIES_DIR = DATA_DIR / "policies"
 
 # --- LLM models (Groq) ---
 SUPERVISOR_MODEL = "openai/gpt-oss-20b"   # planning / routing

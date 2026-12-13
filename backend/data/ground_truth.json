@@ -1,0 +1,299 @@
+{
+  "generated_by": "backend/scripts/generate_data.py",
+  "seed": 42,
+  "as_of_date": "2026-11-30",
+  "data_period": {
+    "first_month": "2025-01",
+    "last_month": "2026-11",
+    "months": 23
+  },
+  "row_counts": {
+    "divisions": 3,
+    "products": 9,
+    "regions": 4,
+    "sales": 828,
+    "targets": 276,
+    "purchase_orders": 200
+  },
+  "P1_target_miss_last_quarter": {
+    "quarter": "2026-Q3",
+    "months": [
+      "2026-07",
+      "2026-08",
+      "2026-09"
+    ],
+    "missed_targets": [
+      {
+        "division": "Building Materials",
+        "region": "Khulna",
+        "revenue_bdt": 184189167,
+        "target_bdt": 224600000,
+        "attainment_pct": 82.01,
+        "shortfall_bdt": 40410833,
+        "shortfall_pct": 17.99
+      }
+    ],
+    "all_pairs": [
+      {
+        "division": "Building Materials",
+        "region": "Dhaka",
+        "revenue_bdt": 426995877,
+        "target_bdt": 414100000,
+        "attainment_pct": 103.11
+      },
+      {
+        "division": "Building Materials",
+        "region": "Chattogram",
+        "revenue_bdt": 298551752,
+        "target_bdt": 279400000,
+        "attainment_pct": 106.85
+      },
+      {
+        "division": "Building Materials",
+        "region": "Khulna",
+        "revenue_bdt": 184189167,
+        "target_bdt": 224600000,
+        "attainment_pct": 82.01
+      },
+      {
+        "division": "Building Materials",
+        "region": "Sylhet",
+        "revenue_bdt": 167357899,
+        "target_bdt": 164200000,
+        "attainment_pct": 101.92
+      },
+      {
+        "division": "Textiles",
+        "region": "Dhaka",
+        "revenue_bdt": 247190019,
+        "target_bdt": 239800000,
+        "attainment_pct": 103.08
+      },
+      {
+        "division": "Textiles",
+        "region": "Chattogram",
+        "revenue_bdt": 311735001,
+        "target_bdt": 294400000,
+        "attainment_pct": 105.89
+      },
+      {
+        "division": "Textiles",
+        "region": "Khulna",
+        "revenue_bdt": 124226162,
+        "target_bdt": 122300000,
+        "attainment_pct": 101.57
+      },
+      {
+        "division": "Textiles",
+        "region": "Sylhet",
+        "revenue_bdt": 93806586,
+        "target_bdt": 87700000,
+        "attainment_pct": 106.96
+      },
+      {
+        "division": "Consumer Goods",
+        "region": "Dhaka",
+        "revenue_bdt": 309654861,
+        "target_bdt": 293800000,
+        "attainment_pct": 105.4
+      },
+      {
+        "division": "Consumer Goods",
+        "region": "Chattogram",
+        "revenue_bdt": 227614906,
+        "target_bdt": 224600000,
+        "attainment_pct": 101.34
+      },
+      {
+        "division": "Consumer Goods",
+        "region": "Khulna",
+        "revenue_bdt": 170959577,
+        "target_bdt": 162000000,
+        "attainment_pct": 105.53
+      },
+      {
+        "division": "Consumer Goods",
+        "region": "Sylhet",
+        "revenue_bdt": 157513982,
+        "target_bdt": 151800000,
+        "attainment_pct": 103.76
+      }
+    ]
+  },
+  "P2_textiles_eid_peaks": {
+    "top_2_months_by_year": {
+      "2025": [
+        "2025-02",
+        "2025-03"
+      ],
+      "2026": [
+        "2026-02",
+        "2026-03"
+      ]
+    },
+    "peak_vs_other_months_pct": 53.66,
+    "monthly_revenue_bdt": {
+      "2025-01": 246837907,
+      "2025-02": 363539853,
+      "2025-03": 397076698,
+      "2025-04": 249265864,
+      "2025-05": 255373707,
+      "2025-06": 247766116,
+      "2025-07": 250470181,
+      "2025-08": 250526849,
+      "2025-09": 251111908,
+      "2025-10": 252712176,
+      "2025-11": 257097191,
+      "2025-12": 256748581,
+      "2026-01": 255855073,
+      "2026-02": 382777453,
+      "2026-03": 424765678,
+      "2026-04": 261299384,
+      "2026-05": 257038208,
+      "2026-06": 257896268,
+      "2026-07": 259894842,
+      "2026-08": 255580131,
+      "2026-09": 261482795,
+      "2026-10": 261552485,
+      "2026-11": 259181011
+    }
+  },
+  "P3_consumer_goods_growth": {
+    "monthly_growth_pct_trend_fit": 1.49,
+    "monthly_growth_pct_first_to_last": 1.48,
+    "first_month": "2025-01",
+    "first_month_revenue_bdt": 215556948,
+    "last_month": "2026-11",
+    "last_month_revenue_bdt": 297621060
+  },
+  "P4_falling_products_last_6_months": {
+    "months": [
+      "2026-06",
+      "2026-07",
+      "2026-08",
+      "2026-09",
+      "2026-10",
+      "2026-11"
+    ],
+    "definition": "revenue change from 2026-06 to 2026-11; falling if below -5.0%",
+    "falling_products": [
+      {
+        "product": "Tiles",
+        "start_revenue_bdt": 80191750,
+        "end_revenue_bdt": 70436416,
+        "change_pct": -12.17,
+        "monthly_revenue_bdt": {
+          "2026-06": 80191750,
+          "2026-07": 75017263,
+          "2026-08": 74534955,
+          "2026-09": 72022498,
+          "2026-10": 73451235,
+          "2026-11": 70436416
+        }
+      }
+    ],
+    "change_pct_by_product": {
+      "Tiles": -12.17,
+      "Cotton Yarn": -1.57,
+      "Cement": -1.07,
+      "Knit Fabric": -0.25,
+      "Steel Rods": 0.28,
+      "Denim Fabric": 2.75,
+      "Soap": 5.66,
+      "Edible Oil": 7.14,
+      "Biscuits": 10.76
+    }
+  },
+  "P5_P7_purchase_order_violations": {
+    "total_violations": 5,
+    "approval_level_ids": [
+      61,
+      113,
+      169
+    ],
+    "three_quotations_ids": [
+      81,
+      152
+    ],
+    "violations": [
+      {
+        "po_id": 61,
+        "order_date": "2025-08-14",
+        "division": "Building Materials",
+        "vendor": "Tarabari Machinery Works",
+        "amount_bdt": 685000,
+        "approved_by_role": "Manager",
+        "required_approver": "Director",
+        "quotations_received": 3,
+        "rules_broken": [
+          "approval_level"
+        ]
+      },
+      {
+        "po_id": 81,
+        "order_date": "2025-11-05",
+        "division": "Textiles",
+        "vendor": "Shimul Cotton Traders",
+        "amount_bdt": 320000,
+        "approved_by_role": "Head of Division",
+        "required_approver": "Head of Division",
+        "quotations_received": 2,
+        "rules_broken": [
+          "three_quotations"
+        ]
+      },
+      {
+        "po_id": 113,
+        "order_date": "2026-03-09",
+        "division": "Textiles",
+        "vendor": "Hijol Machinery Services",
+        "amount_bdt": 1240000,
+        "approved_by_role": "Manager",
+        "required_approver": "Director",
+        "quotations_received": 4,
+        "rules_broken": [
+          "approval_level"
+        ]
+      },
+      {
+        "po_id": 152,
+        "order_date": "2026-07-16",
+        "division": "Consumer Goods",
+        "vendor": "Champa Oil Importers",
+        "amount_bdt": 445000,
+        "approved_by_role": "Head of Division",
+        "required_approver": "Head of Division",
+        "quotations_received": 1,
+        "rules_broken": [
+          "three_quotations"
+        ]
+      },
+      {
+        "po_id": 169,
+        "order_date": "2026-08-21",
+        "division": "Consumer Goods",
+        "vendor": "Doyel Flexible Packaging",
+        "amount_bdt": 795500,
+        "approved_by_role": "Manager",
+        "required_approver": "Director",
+        "quotations_received": 3,
+        "rules_broken": [
+          "approval_level"
+        ]
+      }
+    ]
+  },
+  "P6_textiles_top_region": {
+    "top_region": "Chattogram",
+    "top_region_by_year": {
+      "2025": "Chattogram",
+      "2026": "Chattogram"
+    },
+    "revenue_by_region_bdt": {
+      "Chattogram": 2576326639,
+      "Dhaka": 2042132077,
+      "Khulna": 1027175425,
+      "Sylhet": 770216218
+    }
+  }
+}
