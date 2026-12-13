@@ -1,0 +1,6 @@
+# Production dependencies for the Python backend (bundled by Vercel).
+# Keep this list small: Vercel's Python bundle limit is 500 MB.
+fastapi==0.168.0
+langgraph==1.3.3
+pandas==3.1.2
+groq==1.7.0
