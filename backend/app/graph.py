@@ -12,8 +12,9 @@
 - approval: LangGraph interrupt(). The graph stops; the caller resumes it later, possibly from
   a new process, with Command(resume={"decision": "approve" | "reject", "note": ...}).
   On resume LangGraph re-runs this node from the top, so it does nothing before interrupt().
-- final: one step and no report -> that agent's answer as is (no LLM call); otherwise one LLM
-  call combines the results. The question and final answer are added to the conversation memory.
+- final: one step and no report -> that agent's answer as is (no LLM call); a refused request
+  (plan with zero steps) -> the supervisor's refusal (no LLM call); otherwise one LLM call
+  combines the results. The question and final answer are added to the conversation memory.
 
 State lives in the checkpointer (thread_id = session_id): Postgres on Neon in the app
 (app.memory), InMemorySaver in tests. It holds plain JSON only.
@@ -52,7 +53,7 @@ class Decision(BaseModel):
 class BizState(TypedDict):
     history: Annotated[list[dict], operator.add]   # memory: {role, content}, questions + final answers only
     request: str                 # the current user message
-    plan: dict | None            # {"steps": [{agent, question}], "needs_report": bool}
+    plan: dict | None            # {"steps": [{agent, question}], "needs_report": bool, "refusal": str | None}
     steps: list[dict]            # one result per executed step (app.agents.evidence)
     replans: int
     report: dict | None          # {id, title, markdown, status, unverified_*, repair, usage, error}
@@ -162,9 +163,13 @@ def approval(state: BizState) -> dict:
 
 def final(state: BizState) -> dict:
     steps, rep = state["steps"], state["report"]
+    refusal = (state["plan"] or {}).get("refusal")
     if state["error"] and not steps:
         result = {"answer_text": PLAN_FAILED, "unverified_numbers": [], "unverified_citations": [],
                   "usage": None, "error": state["error"]}
+    elif refusal and not steps:   # refused by the supervisor: its sentence is the answer, no LLM call
+        result = {"answer_text": refusal, "unverified_numbers": [], "unverified_citations": [],
+                  "usage": None, "error": None}
     elif len(steps) == 1 and rep is None:   # shortcut: the agent's answer as is, no LLM call
         s = steps[0]
         result = {"answer_text": s["answer_text"], "unverified_numbers": s["unverified_numbers"],

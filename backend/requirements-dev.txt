@@ -4,3 +4,4 @@ uvicorn==0.56.0
 python-dotenv          # lets "uvicorn --env-file ../.env" load your keys
 pytest==9.2.0
 httpx==0.29.0          # needed by FastAPI's TestClient
+PyYAML==6.0.4          # eval/scenarios.yaml (eval only, not deployed)

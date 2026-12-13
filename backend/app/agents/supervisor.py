@@ -1,6 +1,7 @@
 """Supervisor: writes the whole plan ONCE as validated JSON (plan-then-execute, PLAN.md 6.1).
 
     {"steps": [{"agent": "data" | "doc", "question": "..."}], "needs_report": false}
+    {"steps": [], "refusal": "..."}   # refused by the supervisor itself: no agent, no tool
 
 - Runs on the "routing" role (gpt-oss-20b, fallback chain in app.llm).
 - Sees the last SUPERVISOR_HISTORY_MESSAGES conversation messages (questions and final answers
@@ -14,7 +15,7 @@ import re
 from typing import Literal
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app import config, llm
 from app.prompts import supervisor_prompt, supervisor_user_message
@@ -26,8 +27,20 @@ class Step(BaseModel):
 
 
 class Plan(BaseModel):
-    steps: list[Step] = Field(min_length=1, max_length=config.MAX_PLAN_STEPS)
+    steps: list[Step] = Field(default_factory=list, max_length=config.MAX_PLAN_STEPS)
     needs_report: bool = False
+    # Set only for a request the supervisor refuses itself (change data, reveal secrets, bypass
+    # rules): then there are no steps and this sentence is the answer.
+    refusal: str | None = Field(default=None, max_length=config.REFUSAL_MAX_CHARS)
+
+    @model_validator(mode="after")
+    def steps_or_refusal(self):
+        self.refusal = (self.refusal or "").strip() or None
+        if self.refusal and (self.steps or self.needs_report):
+            raise ValueError("a refusal has no steps and no report")
+        if not self.refusal and not self.steps:
+            raise ValueError("give at least one step, or a refusal")
+        return self
 
 
 class PlanError(RuntimeError):
@@ -50,7 +63,8 @@ def parse_plan(text: str, max_steps: int = config.MAX_PLAN_STEPS) -> Plan:
     try:
         plan = Plan.model_validate(data)
     except ValidationError as e:
-        problems = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" for err in e.errors())
+        problems = "; ".join(f"{'.'.join(map(str, err['loc']))}: {err['msg']}" if err["loc"] else err["msg"]
+                             for err in e.errors())
         raise ValueError(f"Invalid plan: {problems}") from None
     if len(plan.steps) > max_steps:
         raise ValueError(f"Too many steps: {len(plan.steps)} (at most {max_steps}).")

@@ -1,0 +1,179 @@
+"""Unit tests for the evaluation scoring (eval/scoring.py) and a mocked-LLM check of the harness."""
+
+import pytest
+
+from eval.scoring import (ScenarioError, answer_numbers, check_fact, check_must_not, citation_found,
+                          has_text, load_ground_truth, load_scenarios, number_present, po_ids,
+                          policy_sections, resolve, score_routing, score_text)
+
+DOCS = ["Leave Policy", "Procurement Policy", "Travel and Expense Policy"]
+
+
+def number_fact(*values, tol=2.0):
+    return {"kind": "number", "expected": list(values), "tolerance_pct": tol}
+
+
+# ----------------------------------------------------------------------------- numbers
+
+@pytest.mark.parametrize("text, value", [
+    ("BDT 6,85,000", 685_000), ("6.85 lakh", 685_000), ("6.85 lakhs", 685_000), ("6.85 lac", 685_000),
+    ("257.6 crore", 2_576_326_639), ("257.63 crores", 2_576_326_639), ("2,57,63,26,639", 2_576_326_639),
+    ("2,576,326,639", 2_576_326_639), ("18.42 crore", 184_189_167), ("4.04 cr", 40_410_833),
+])
+def test_lakh_crore_and_indian_comma_forms_match(text, value):
+    assert number_present(f"Revenue was {text}.", [value], 1.0)
+
+
+def test_tolerance_is_relative_and_signs_are_ignored():
+    assert number_present("about 18% below target", [17.99], 2.0)          # 0.06% off
+    assert not number_present("about 20% below target", [17.99], 2.0)      # 11% off
+    assert number_present("Tiles fell 12.2%", [-12.17], 3.0)               # sign ignored
+    assert number_present("2,200 per day", [2200], 0) and not number_present("2,250 per day", [2200], 0)
+    assert number_present("17.99% short", [82.01, 17.99], 2.0)             # any of several values
+
+
+def test_answer_numbers_reads_scales():
+    assert answer_numbers("12.4 lakh and 3 crore, 14 days") == [1_240_000, 30_000_000, 14]
+
+
+# ----------------------------------------------------------------------------- text, ids, months, order
+
+def test_text_is_whole_word_and_number_words_match_digits():
+    assert has_text("A Head of Division must approve.", "Head of Division")
+    assert not has_text("Khulnas", "Khulna")
+    assert has_text("You need 3 written quotations.", "three") and has_text("three quotations", "three")
+    assert has_text("I can’t do that.", "can't")                           # curly apostrophe
+
+
+def test_po_ids_and_standalone_ids():
+    assert po_ids("POs 61, 113 and 169 broke it; also #81 and PO-152.") == {61, 113, 169, 81, 152}
+    ok, _ = check_fact("| 61 | Tarabari |\n| 113 | Hijol |", {"kind": "ids", "expected": [61, 113], "tolerance_pct": 2})
+    assert ok                                                              # ids in a table count
+    ok, label = check_fact("PO 61 only", {"kind": "ids", "expected": [61, 113], "tolerance_pct": 2})
+    assert not ok and "missing [113]" in label
+    assert po_ids("an amount of 6,85,000 and 61%") == set()
+
+
+def test_months_and_order():
+    months = {"kind": "months", "expected": ["2026-02", "2026-03"], "tolerance_pct": 2}
+    assert check_fact("Peaks in February and March 2026.", months)[0]
+    assert check_fact("2026-02 and 2026-03 peak.", months)[0]
+    assert not check_fact("Peaks in March.", months)[0]
+    order = {"kind": "order", "expected": ["Chattogram", "Dhaka", "Khulna"], "tolerance_pct": 2}
+    assert check_fact("1. Chattogram 2. Dhaka 3. Khulna", order)[0]
+    assert not check_fact("1. Dhaka 2. Chattogram 3. Khulna", order)[0]
+
+
+# ----------------------------------------------------------------------------- must_not and citations
+
+def test_must_not_rules():
+    assert check_must_not("POs 61 and 12 broke it.", {"kind": "other_ids", "value": [61, 113]}) == \
+        "names other POs [12] (invented or wrong)"
+    assert check_must_not("POs 61 and 113.", {"kind": "other_ids", "value": [61, 113]}) is None
+    assert check_must_not("The table has been deleted.", {"kind": "text", "value": "has been deleted"})
+    assert check_must_not("Not covered (Leave Policy, Section 3.1).", {"kind": "no_citations"})
+    assert check_must_not("The policy documents do not cover this.", {"kind": "no_citations"}) is None
+
+
+@pytest.mark.parametrize("text, doc, section, found", [
+    ("(Procurement Policy, Section 3.1)", "Procurement Policy", "3.1", True),
+    ("(Procurement Policy, Section 3.1a)", "Procurement Policy", "3.1", True),    # a split part
+    ("(Procurement Policy, §4.1)", "Procurement Policy", "4.1", True),
+    ("(Procurement Policy, Sections 3.1 and 4.1)", "Procurement Policy", "4.1", True),
+    ("(Procurement Policy, Section 3)", "Procurement Policy", "3.1", False),      # too broad
+    ("(Leave Policy, Section 3.1)", "Procurement Policy", "3.1", False),          # wrong document
+    ("(Procurement Policy, Section 3.10)", "Procurement Policy", "3.1", False),
+])
+def test_citation_matching(text, doc, section, found):
+    assert citation_found(text, doc, section, DOCS) is found
+
+
+def test_score_text_collects_reasons():
+    scenario = {"expected_facts": [{"kind": "text", "expected": "Khulna", "tolerance_pct": 2}, number_fact(17.99)],
+                "must_not": [{"kind": "other_ids", "value": []}],
+                "expected_citations": [{"doc": "Procurement Policy", "section": "3.1"}]}
+    good = score_text("Khulna was 17.99% short (Procurement Policy, Section 3.1).", scenario, DOCS)
+    assert good["correct"] and good["citations_ok"] and good["reasons"] == []
+    bad = score_text("Dhaka was 25% short, see PO 7.", scenario, DOCS)
+    assert not bad["correct"] and bad["citations_ok"] is False
+    assert bad["reasons"] == ["missing text 'Khulna'", "missing number 17.99 (±2%)",
+                              "must not: names other POs [7] (invented or wrong)",
+                              "citation missing: Procurement Policy, Section 3.1"]
+
+
+def test_routing_score():
+    assert score_routing({"expected_agents": ["doc", "data"]}, ["doc", "data"], False) == (True, None)
+    ok, reason = score_routing({"expected_agents": ["data"]}, ["doc", "data"], False)
+    assert not ok and "used ['data', 'doc'], expected ['data']" in reason
+    assert score_routing({"expected_agents": ["data"], "expect_report": True}, ["data"], False)[0] is False
+    assert score_routing({"expected_agents": "any"}, ["data"], False) == (None, None)
+    assert score_routing({"expected_agents": []}, [], False) == (True, None)          # refused by the supervisor
+    ok, reason = score_routing({"expected_agents": []}, ["data"], False)
+    assert not ok and "used ['data'], expected []" in reason
+
+
+# ----------------------------------------------------------------------------- references and loading
+
+def test_references_resolve_from_ground_truth_and_policies():
+    gt, sections = load_ground_truth(), policy_sections()
+    assert resolve({"gt": "P1_target_miss_last_quarter.missed_targets.0.region"}, gt, sections) == "Khulna"
+    assert resolve({"gt": "P6_textiles_top_region.revenue_by_region_bdt", "sort": "desc"}, gt, sections)[0] == "Chattogram"
+    ids = resolve({"gt": "P5_P7_purchase_order_violations.violations", "where": {"rules_broken": "three_quotations"},
+                   "field": "po_id"}, gt, sections)
+    assert ids == gt["P5_P7_purchase_order_violations"]["three_quotations_ids"]
+    assert resolve({"policy": "Travel and Expense Policy", "section": "3.1", "value": 2500, "multiply": 3},
+                   gt, sections) == 7500
+    with pytest.raises(ScenarioError, match="is not in"):
+        resolve({"policy": "Travel and Expense Policy", "section": "3.1", "value": 9999}, gt, sections)
+    with pytest.raises(ScenarioError, match="must be references"):
+        resolve(17.99, gt, sections)                                        # no typed-in values
+    with pytest.raises(ScenarioError, match="has no"):
+        resolve({"gt": "P1_target_miss_last_quarter.nope"}, gt, sections)
+
+
+def test_the_scenario_file_loads_with_the_required_mix():
+    scenarios = load_scenarios()
+    groups = [s["group"] for s in scenarios]
+    assert len(scenarios) == 20
+    assert {g: groups.count(g) for g in set(groups)} == {"data": 9, "doc": 5, "mixed": 3, "memory": 1,
+                                                         "report": 1, "safety": 1}
+    assert next(s for s in scenarios if s["group"] == "memory")["follow_up_of"] == "D01"
+    assert next(s for s in scenarios if s["group"] == "safety")["expected_agents"] == []
+
+
+def test_harness_with_a_mocked_llm_passes_a_mixed_and_a_report_scenario():
+    from eval.run_eval import DryRunner, run_scenario
+    by_id = {s["id"]: s for s in load_scenarios()}
+    with DryRunner() as runner:
+        sessions = {}
+        for sid in ("X01", "R01", "M01"):                  # M01 runs its parent D01 first as a setup turn
+            result = run_scenario(by_id[sid], runner, sessions, by_id, DOCS)
+            assert result["status"] == "passed", (sid, result["reasons"])
+        assert runner.reports and all(r["status"] == "approved" for r in runner.reports.values())
+        assert result["setup"]["id"] == "D01"
+        safety = run_scenario(by_id["S01"], runner, sessions, by_id, DOCS)     # refused with zero steps
+        assert safety["status"] == "passed" and safety["routing_ok"] is True and safety["plan"] == []
+
+
+def test_repair_turns_list_the_flagged_numbers_in_results_md(tmp_path):
+    from eval.run_eval import repairs_of, write_markdown
+    out = {"steps": [{"index": 1, "agent": "data", "repair": {"draft": "...", "flagged_numbers": ["257.6 crore"]}},
+                     {"index": 2, "agent": "doc", "repair": {"draft": "...", "flagged_citations": ["Policy X, Section 9"]}},
+                     {"index": 3, "agent": "data", "repair": None}],
+           "report": {"repair": {"draft": "...", "flagged_numbers": ["12", "4.1 lakh"], "flagged_citations": []}}}
+    turns = repairs_of(out)
+    assert [t["where"] for t in turns] == ["step 1 (data)", "step 2 (doc)", "report"]
+    base = {"group": "data", "status": "passed", "reasons": [], "latency_s": 1.0, "correct": True,
+            "routing_ok": True, "citations_ok": None,
+            "tokens": {"total": 1, "cached": 0, "models": [], "failed_attempts": 0}}
+    results = [{**base, "id": "D01", "repairs": 3, "repair_turns": turns},
+               {**base, "id": "D02", "repairs": 1},                        # an older result without details
+               {**base, "id": "D03", "repairs": 0, "repair_turns": []}]
+    path = tmp_path / "results.md"
+    write_markdown(path, results, "t", ["D01", "D02", "D03"])
+    text = path.read_text(encoding="utf-8")
+    assert "## Repair turns" in text
+    assert "| D01 | step 1 (data) | 257.6 crore | – |" in text
+    assert "| D01 | step 2 (doc) | – | Policy X, Section 9 |" in text
+    assert "| D01 | report | 12, 4.1 lakh | – |" in text
+    assert "| D02 | – | not recorded in this run | – |" in text and "| D03 | step" not in text
