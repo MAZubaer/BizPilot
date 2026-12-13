@@ -1,0 +1,144 @@
+"""Tests for the analyse tool, checked against data/ground_truth.json and plain SQL."""
+
+import json
+
+import pytest
+
+from app import config
+from app.tools.analyse import analyse
+from app.tools.common import ToolError
+from app.tools.sql_tools import sql_query
+
+
+@pytest.fixture(scope="module")
+def truth():
+    return json.loads(config.GROUND_TRUTH_PATH.read_text(encoding="utf-8"))
+
+
+def test_compare_to_target_finds_khulna_building_materials_q3(truth):
+    result = analyse({"operation": "compare_to_target", "group_by": ["division", "region"],
+                      "from_month": "2026-07", "to_month": "2026-09"})
+    missed = [r for r in result["table"] if not r["met_target"]]
+    assert [(r["division"], r["region"]) for r in missed] == [("Building Materials", "Khulna")]
+    assert missed[0]["shortfall_pct"] == 17.99
+    expected = truth["P1_target_miss_last_quarter"]["missed_targets"][0]
+    assert missed[0]["shortfall_pct"] == expected["shortfall_pct"]
+    assert missed[0]["target_bdt"] == expected["target_bdt"]
+    assert all(100 <= r["attainment_pct"] <= 108 for r in result["table"] if r["met_target"])
+    assert len(result["table"]) == 12 and "Khulna" in result["summary"]
+
+
+def test_compare_to_target_joins_on_month_division_and_region():
+    """Each target must be matched once per month, not once per product (3 products/division)."""
+    result = analyse({"operation": "compare_to_target", "group_by": ["month"],
+                      "filters": {"division": "Building Materials", "region": "Khulna"},
+                      "from_month": "2026-07", "to_month": "2026-09"})
+    by_sql = sql_query("""
+        SELECT t.month, t.target_revenue_bdt,
+               (SELECT SUM(s.revenue_bdt) FROM sales s JOIN products p ON p.id = s.product_id
+                WHERE s.month = t.month AND s.region_id = t.region_id
+                  AND p.division_id = t.division_id) AS actual
+        FROM targets t WHERE t.division_id = 1 AND t.region_id = 3
+          AND t.month BETWEEN '2026-07' AND '2026-09' ORDER BY t.month""")["rows"]
+    rows = sorted(result["table"], key=lambda r: r["month"])
+    assert [r["target_bdt"] for r in rows] == [r["target_revenue_bdt"] for r in by_sql]
+    assert [r["revenue_bdt"] for r in rows] == [r["actual"] for r in by_sql]
+
+
+def test_growth_pct_finds_tiles_falling(truth):
+    result = analyse({"operation": "growth_pct", "group_by": ["product"],
+                      "from_month": "2026-06", "to_month": "2026-11"})
+    first = result["table"][0]
+    assert first["product"] == "Tiles" and first["growth_pct"] == -12.17
+    expected = truth["P4_falling_products_last_6_months"]["change_pct_by_product"]
+    assert {r["product"]: r["growth_pct"] for r in result["table"]} == expected
+
+
+def test_rank_finds_chattogram_top_for_textiles(truth):
+    result = analyse({"operation": "rank", "group_by": ["region"],
+                      "filters": {"division": "Textiles"}})
+    top = result["table"][0]
+    assert top["rank"] == 1 and top["region"] == "Chattogram"
+    expected = truth["P6_textiles_top_region"]["revenue_by_region_bdt"]
+    assert {r["region"]: round(r["revenue_bdt"]) for r in result["table"]} == expected
+
+
+def test_trend_gives_monthly_textiles_series(truth):
+    result = analyse({"operation": "trend", "filters": {"division": "Textiles"},
+                      "from_month": "2026-01", "to_month": "2026-11"})
+    assert result["columns"] == ["month", "revenue_bdt"] and result["row_count"] == 11
+    expected = truth["P2_textiles_eid_peaks"]["monthly_revenue_bdt"]
+    assert {r["month"]: round(r["revenue_bdt"]) for r in result["table"]} == \
+        {m: v for m, v in expected.items() if m.startswith("2026")}
+
+
+def test_trend_by_group_is_wide_for_line_charts():
+    result = analyse({"operation": "trend", "group_by": ["division"],
+                      "from_month": "2026-06", "to_month": "2026-11"})
+    assert result["columns"] == ["month", "Building Materials", "Consumer Goods", "Textiles"]
+    assert "Consumer Goods" in result["summary"]
+
+
+def test_sum_and_mean_match_sql():
+    by_sql = sql_query("""SELECT d.name AS division, SUM(s.revenue_bdt) AS total,
+                                 AVG(s.revenue_bdt) AS avg
+                          FROM sales s JOIN products p ON p.id = s.product_id
+                          JOIN divisions d ON d.id = p.division_id
+                          WHERE s.month BETWEEN '2025-01' AND '2025-12' GROUP BY d.name""")["rows"]
+    total = analyse({"operation": "sum", "group_by": ["division"],
+                     "from_month": "2025-01", "to_month": "2025-12"})
+    mean = analyse({"operation": "mean", "group_by": ["division"],
+                    "from_month": "2025-01", "to_month": "2025-12"})
+    totals = {r["division"]: r["revenue_bdt"] for r in total["table"]}
+    means = {r["division"]: r["revenue_bdt"] for r in mean["table"]}
+    for row in by_sql:
+        assert totals[row["division"]] == pytest.approx(row["total"])
+        assert means[row["division"]] == pytest.approx(row["avg"], abs=0.01)
+
+
+def test_custom_source_sql_on_purchase_orders():
+    result = analyse({"operation": "sum", "metric": "amount_bdt", "group_by": ["approved_by_role"],
+                      "source_sql": "SELECT approved_by_role, amount_bdt FROM purchase_orders"})
+    total = sql_query("SELECT SUM(amount_bdt) AS t FROM purchase_orders")["rows"][0]["t"]
+    assert sum(r["amount_bdt"] for r in result["table"]) == pytest.approx(total)
+
+
+def test_filters_are_case_insensitive():
+    result = analyse({"operation": "sum", "filters": {"region": "khulna", "division": ["textiles"]}})
+    assert result["row_count"] == 1 and result["table"][0]["revenue_bdt"] > 0
+
+
+# ---------------------------------------------------------------- clear errors
+
+@pytest.mark.parametrize("source_sql, message", [
+    ("DELETE FROM sales", "Only SELECT"),
+    ("SELECT 1; DROP TABLE sales", "Only one statement"),
+    ("SELECT * FROM sales /* hidden */", "Comments"),
+    ("PRAGMA table_info(sales)", "Only SELECT"),
+])
+def test_source_sql_goes_through_the_sql_guard(source_sql, message):
+    with pytest.raises(ToolError, match=message):
+        analyse({"operation": "sum", "source_sql": source_sql})
+
+
+@pytest.mark.parametrize("request_, message", [
+    ({"operation": "growth_pct", "group_by": ["product"]}, "needs both from_month and to_month"),
+    ({"operation": "trend", "from_month": "2026-01"}, "needs both from_month and to_month"),
+    ({"operation": "growth_pct", "from_month": "June 2026", "to_month": "2026-11"}, "YYYY-MM"),
+    ({"operation": "sum", "from_month": "2026-13"}, "YYYY-MM"),
+    ({"operation": "sum", "from_month": "2027-01"}, "Data covers 2025-01 to 2026-11"),
+    ({"operation": "sum", "from_month": "2026-11", "to_month": "2026-01"}, "is after"),
+    ({"operation": "median"}, "Invalid analyse request"),
+    ({"operation": "sum", "metric": "profit"}, "Unknown column 'profit'"),
+    ({"operation": "sum", "metric": "product"}, "must be a numeric column"),
+    ({"operation": "sum", "group_by": ["country"]}, "Unknown column 'country'"),
+    ({"operation": "sum", "filters": {"region": "Rajshahi"}}, "Valid values"),
+    ({"operation": "rank"}, "rank needs group_by"),
+    ({"operation": "compare_to_target", "metric": "units_sold"}, "only works with metric 'revenue_bdt'"),
+    ({"operation": "compare_to_target", "filters": {"product": "Tiles"}}, "remove the product filter"),
+    ({"operation": "compare_to_target", "group_by": ["product"]}, "can only group by"),
+    ({"operation": "sum", "metric": "__import__('os').system('dir')"}, "Unknown column"),
+])
+def test_bad_requests_get_clear_errors(request_, message):
+    with pytest.raises(ToolError, match=message):
+        analyse(request_)

@@ -112,7 +112,7 @@ CREATE TABLE products (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   division_id INTEGER NOT NULL REFERENCES divisions(id),
-  unit TEXT NOT NULL,              -- bag, ton, piece, litre
+  unit TEXT NOT NULL,              -- bag, ton, box, kg, metre, carton, litre
   unit_price_bdt REAL NOT NULL
 );
 

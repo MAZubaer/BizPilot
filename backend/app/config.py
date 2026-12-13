@@ -28,6 +28,18 @@ EMBEDDING_DIM = 768
 
 # --- LLM call limits ---
 LLM_TIMEOUT_S = 30
+LLM_MAX_ROWS = 30              # rows of any tool result sent to the LLM (full rows go to the UI)
+
+# --- Tool limits (PLAN.md 6.2 and 6.8) ---
+SQL_MAX_ROWS = 200             # rows returned by sql_query (LIMIT added if missing)
+SQL_TIMEOUT_S = 5.0            # a query running longer than this is stopped
+SQL_MAX_LENGTH = 2_000         # characters
+ANALYSE_MAX_SOURCE_ROWS = 10_000  # rows analyse() may load from its source query
+DESCRIBE_SAMPLE_ROWS = 5
+CALC_MAX_LENGTH = 200          # characters in a calculator expression
+CALC_MAX_DEPTH = 20            # nested brackets / signs
+CHART_MAX_POINTS = 200
+DOC_SEARCH_TOP_K = 4
 
 # --- M0 smoke test ---
 HEALTH_MODEL = SUPERVISOR_MODEL  # for /api/health/llm; cheapest model, separate quota from the 120b
