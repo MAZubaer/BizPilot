@@ -36,9 +36,11 @@ export function downloadCsv(rows: Row[], columns: string[], title: string): void
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** PNG of a card. Parts marked data-export-skip (the toolbar buttons) are left out of the image. */
 export async function downloadPng(node: HTMLElement, title: string): Promise<void> {
   const { toPng } = await import("html-to-image");
   const background = getComputedStyle(document.body).backgroundColor;
-  const url = await toPng(node, { backgroundColor: background, pixelRatio: 2, cacheBust: true });
+  const keep = (n: Node) => !(n instanceof HTMLElement && n.dataset.exportSkip !== undefined);
+  const url = await toPng(node, { backgroundColor: background, pixelRatio: 2, cacheBust: true, filter: keep });
   download(url, `${fileName(title)}.png`);
 }

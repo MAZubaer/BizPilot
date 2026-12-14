@@ -7,10 +7,11 @@
 import { use, useCallback, useEffect, useState } from "react";
 import { browser } from "react-dom";
 import { getKpis, getSamples } from "@/lib/api";
+import { columnsOf } from "@/lib/chartData";
 import { downloadCsv } from "@/lib/exportChart";
 import { listRecent, loadMessages } from "@/lib/storage";
 import { getTheme, toggleTheme } from "@/lib/theme";
-import type { ChartSpec, Kpis } from "@/lib/types";
+import type { Kpis } from "@/lib/types";
 import { useChat } from "@/lib/useChat";
 import AppHeader from "./AppHeader";
 import ChatWindow from "./ChatWindow";
@@ -29,10 +30,6 @@ function pastQuestions(): string[] {
   );
   // Approval decisions are shown as user messages too ("Approved: …"); they are not questions.
   return [...new Set(texts.filter((t) => t && !/^(Approved|Rejected): /.test(t)))].slice(0, 40);
-}
-
-function chartColumns(spec: ChartSpec): string[] {
-  return spec.type === "pie" ? [spec.nameKey, spec.dataKey] : [spec.xKey, ...spec.series.map((s) => s.dataKey)];
 }
 
 export default function BizPilotApp() {
@@ -122,7 +119,7 @@ export default function BizPilotApp() {
     actions.push({
       id: "export",
       label: "Export last chart (CSV)",
-      run: () => downloadCsv(lastChart.data, chartColumns(lastChart), lastChart.title ?? "bizpilot-chart"),
+      run: () => downloadCsv(lastChart.data, columnsOf(lastChart), lastChart.title ?? "bizpilot-chart"),
     });
   }
 

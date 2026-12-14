@@ -1,0 +1,130 @@
+{
+  "sessionId": "screenshot-demo-chat",
+  "messages": [
+    {
+      "id": "u1", "role": "user", "text": "Which region sells the most Textiles?",
+      "charts": [], "sources": [], "traces": [], "pending": false
+    },
+    {
+      "id": "a1", "role": "assistant",
+      "text": "Chattogram sells the most Textiles: **257.63 crore** (BDT 2,57,63,26,639) from January 2025 to November 2026.",
+      "charts": [
+        {
+          "type": "bar", "title": "Textiles revenue by region", "xKey": "region",
+          "series": [{ "dataKey": "revenue_bdt", "name": "revenue bdt" }],
+          "data": [
+            { "region": "Chattogram", "revenue_bdt": 2576326639 },
+            { "region": "Dhaka", "revenue_bdt": 2042132077 },
+            { "region": "Khulna", "revenue_bdt": 1027175425 },
+            { "region": "Sylhet", "revenue_bdt": 770216218 }
+          ]
+        }
+      ],
+      "sources": [], "traces": [], "pending": false,
+      "done": {
+        "request_id": "0b1e7c2a9d4f4e6b8a3c5d7e9f1a2b3c", "status": "done", "total_tokens": 4718, "total_ms": 9800,
+        "unverified_numbers": [], "unverified_citations": [], "report": null
+      }
+    },
+    {
+      "id": "u2", "role": "user", "text": "Show the monthly Textiles sales trend for 2026 as a line chart.",
+      "charts": [], "sources": [], "traces": [], "pending": false
+    },
+    {
+      "id": "a2", "role": "assistant",
+      "text": "Textiles revenue peaked in **March 2026** at 42.48 crore, then stayed between 25.56 and 26.16 crore a month from April to November.",
+      "charts": [
+        {
+          "type": "line", "title": "Textiles revenue by month, 2026", "xKey": "month",
+          "series": [{ "dataKey": "revenue_bdt", "name": "revenue bdt" }],
+          "data": [
+            { "month": "2026-01", "revenue_bdt": 255855073 },
+            { "month": "2026-02", "revenue_bdt": 382777453 },
+            { "month": "2026-03", "revenue_bdt": 424765678 },
+            { "month": "2026-04", "revenue_bdt": 261299384 },
+            { "month": "2026-05", "revenue_bdt": 257038208 },
+            { "month": "2026-06", "revenue_bdt": 257896268 },
+            { "month": "2026-07", "revenue_bdt": 259894842 },
+            { "month": "2026-08", "revenue_bdt": 255580131 },
+            { "month": "2026-09", "revenue_bdt": 261482795 },
+            { "month": "2026-10", "revenue_bdt": 261552485 },
+            { "month": "2026-11", "revenue_bdt": 259181011 }
+          ]
+        }
+      ],
+      "sources": [], "traces": [], "pending": false,
+      "done": {
+        "request_id": "1c2e8d3b0e5a4f7c9b4d6e8f0a2b3c4d", "status": "done", "total_tokens": 5236, "total_ms": 11400,
+        "unverified_numbers": [], "unverified_citations": [], "report": null
+      }
+    },
+    {
+      "id": "u3", "role": "user", "text": "Compare revenue by division for Jan–Nov 2026 as a pie chart.",
+      "charts": [], "sources": [], "traces": [], "pending": false
+    },
+    {
+      "id": "a3", "role": "assistant",
+      "text": "Building Materials earned the most in Jan–Nov 2026: **403.84 crore**, about 40% of the total.",
+      "charts": [
+        {
+          "type": "pie", "title": "Revenue by division, Jan–Nov 2026", "nameKey": "division", "dataKey": "revenue_bdt",
+          "data": [
+            { "division": "Building Materials", "revenue_bdt": 4038356387 },
+            { "division": "Textiles", "revenue_bdt": 3137323328 },
+            { "division": "Consumer Goods", "revenue_bdt": 3065618953 }
+          ]
+        }
+      ],
+      "sources": [], "traces": [], "pending": false,
+      "done": {
+        "request_id": "2d3f9e4c1f6b4a8d0c5e7f9a1b3c4d5e", "status": "done", "total_tokens": 4402, "total_ms": 8700,
+        "unverified_numbers": ["40%"], "unverified_citations": [], "report": null
+      }
+    },
+    {
+      "id": "u4", "role": "user", "text": "Did any purchase orders break the procurement policy?",
+      "charts": [], "sources": [], "traces": [], "pending": false
+    },
+    {
+      "id": "a4", "role": "assistant",
+      "text": "Yes. **5 purchase orders** broke the procurement policy: 3 were approved below the required level (Section 3.1), and 2 had too few quotations (Section 4.1).\n\n| PO | Date | Amount (BDT) | Approved by | Rule broken |\n|---|---|---:|---|---|\n| PO 61 | 2025-08-14 | 6,85,000 | Manager | 3.1: needs a Director |\n| PO 81 | 2025-11-05 | 3,20,000 | Head of Division | 4.1: 2 quotations |\n| PO 113 | 2026-03-09 | 12,40,000 | Manager | 3.1: needs a Director |\n| PO 152 | 2026-07-16 | 4,45,000 | Head of Division | 4.1: 1 quotation |\n| PO 169 | 2026-08-21 | 7,95,500 | Manager | 3.1: needs a Director |\n\nNot checked: vendor conflicts of interest and approved-vendor status - the order data has no fields for them.",
+      "charts": [],
+      "sources": [
+        { "doc_name": "Procurement Policy", "section": "3.1", "title": "Approval limits", "snippet": "Every PO must be approved, before it is issued, by a person at or above the level shown for its order value: up to 1,00,000 Manager; 1,00,001 to 5,00,000 Head of Division; above 5,00,000 Director.", "cited": true },
+        { "doc_name": "Procurement Policy", "section": "4.1", "title": "Three-quotation rule", "snippet": "For every order with a value above BDT 2,00,000, at least three written quotations from independent vendors must be obtained before the PO is approved.", "cited": true },
+        { "doc_name": "Procurement Policy", "section": "3.4", "title": "No splitting", "snippet": "An order must not be split into smaller POs to stay below an approval limit.", "cited": false },
+        { "doc_name": "Procurement Policy", "section": "7.1", "title": "What is a breach", "snippet": "A PO approved by a person below the required level in Section 3.1, or approved without the quotations required in Section 4.1, is a breach of this policy.", "cited": false }
+      ],
+      "traces": [], "pending": false,
+      "done": {
+        "request_id": "3e4a0f5d2a7c4b9e1d6f8a0b2c4d5e6f", "status": "done", "total_tokens": 34112, "total_ms": 30900,
+        "unverified_numbers": [], "unverified_citations": [], "report": null
+      }
+    },
+    {
+      "id": "u5", "role": "user", "text": "Prepare a one-page sales review for management for Q3 2026.",
+      "charts": [], "sources": [], "traces": [], "pending": false
+    },
+    {
+      "id": "a5", "role": "assistant",
+      "text": "I drafted the Q3 2026 sales review. Please approve or reject it before it is saved.",
+      "charts": [], "sources": [],
+      "approval": {
+        "report_id": "rep_40240887a73f", "title": "Q3 2026 Sales Review", "state": "pending",
+        "preview_md": "## Summary\n- Total Q3 2026 revenue: 271.98 crore.\n- Khulna · Building Materials reached 82.01% of target, 4.04 crore short.\n- All other 11 division–region pairs met target (101.34% – 106.96%).\n\n## Next steps\n- Review the Khulna Building Materials pipeline with the regional team."
+      },
+      "traces": [
+        { "step": 1, "kind": "llm", "agent": "supervisor", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 1840, "tokens_out": 212, "tokens_cached": 0, "latency_ms": 1320, "input_summary": "plan the request", "output_summary": "2 steps: data, report", "error": null },
+        { "step": 2, "kind": "tool", "agent": "data", "tool": "run_sql", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 42, "input_summary": "SELECT … Q3 2026 revenue and targets", "output_summary": "12 rows", "error": null },
+        { "step": 3, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 3120, "tokens_out": 388, "tokens_cached": 0, "latency_ms": 2860, "input_summary": "summarise the results", "output_summary": "Q3 totals and target misses", "error": null },
+        { "step": 4, "kind": "llm", "agent": "report", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 2410, "tokens_out": 520, "tokens_cached": 0, "latency_ms": 3410, "input_summary": "draft the report", "output_summary": "Q3 2026 Sales Review", "error": null },
+        { "step": 5, "kind": "node", "agent": "approval", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 5, "input_summary": null, "output_summary": "awaiting approval", "error": null }
+      ],
+      "pending": false,
+      "done": {
+        "request_id": "4f5b1a6e3b8d4c0f2e7a9b1c3d5e6f7a", "status": "awaiting_approval", "total_tokens": 8490, "total_ms": 7650,
+        "unverified_numbers": [], "unverified_citations": [], "report": { "id": "rep_40240887a73f", "title": "Q3 2026 Sales Review", "status": "pending" }
+      }
+    }
+  ]
+}

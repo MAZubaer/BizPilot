@@ -5,6 +5,7 @@
 // or focusing one lifts and lights it and shows "Name · value · share" below the chart.
 // Each column is a button with a full aria-label, so the chart works with a keyboard and a
 // screen reader; callers also offer a Table view. Best for up to ~8 categories.
+// Widths use container units (cqw), so the columns fit the card at any screen size.
 
 import { useState } from "react";
 
@@ -26,13 +27,15 @@ export default function Bar3D({ items, valueText, detailText, height = 190, labe
   const total = items.reduce((sum, i) => sum + Math.max(i.value, 0), 0);
   const share = (v: number) => (total ? (v / total) * 100 : 0);
   const current = items[Math.min(active, items.length - 1)];
+  const slot = `calc((100cqw - 32px) / ${Math.max(items.length, 1)})`; // room per category
+  const columnWidth = `min(64px, calc(${slot} * 0.62))`;
 
   if (!items.length || max <= 0) return <p className="text-sm text-muted">No values to chart.</p>;
 
   return (
-    <div className="flex flex-col gap-2.5" role="group" aria-label={label}>
+    <div className="@container flex flex-col gap-2.5" role="group" aria-label={label}>
       <div
-        className="flex items-end justify-around gap-2 border-b border-border pl-1 pr-5 sm:gap-3"
+        className="flex items-end justify-around border-b border-border pl-1 pr-5"
         style={{
           height: height + 60,
           backgroundImage: "linear-gradient(var(--grid) 1px, transparent 1px)",
@@ -49,12 +52,12 @@ export default function Bar3D({ items, valueText, detailText, height = 190, labe
               onPointerEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
               aria-label={detailText(item, share(item.value))}
-              className="group relative w-[clamp(28px,11vw,64px)] shrink-0 rounded-none outline-offset-[6px] transition-transform duration-300 ease-out"
-              style={{ height: h, transform: on ? "translateY(-8px)" : undefined }}
+              className="group relative shrink-0 rounded-none outline-offset-[6px] transition-transform duration-300 ease-out"
+              style={{ width: columnWidth, height: h, transform: on ? "translateY(-8px)" : undefined }}
             >
               <span
                 aria-hidden
-                className={`num absolute inset-x-[-12px] bottom-full mb-6 text-center text-xs ${on ? "text-text" : "text-muted"}`}
+                className={`num absolute inset-x-[-14px] bottom-full mb-6 text-center text-[11px] sm:text-xs ${on ? "text-text" : "text-muted"}`}
               >
                 {valueText(item.value)}
               </span>
@@ -79,9 +82,9 @@ export default function Bar3D({ items, valueText, detailText, height = 190, labe
           );
         })}
       </div>
-      <div className="flex justify-around gap-2 pl-1 pr-5 sm:gap-3" aria-hidden>
+      <div className="flex justify-around pl-1 pr-5" aria-hidden>
         {items.map((item) => (
-          <span key={item.label} className="w-[clamp(40px,14vw,80px)] truncate text-center text-xs text-text-2 sm:text-[13px]">
+          <span key={item.label} className="truncate px-0.5 text-center text-xs text-text-2 sm:text-[13px]" style={{ width: slot }}>
             {item.label}
           </span>
         ))}

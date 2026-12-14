@@ -1,11 +1,14 @@
 "use client";
 
-// A report waiting for human approval: title, scrollable markdown preview, optional note,
-// Approve / Reject. The decision is sent by the parent (POST /api/approve, streamed).
+// A report waiting for human approval: status (amber pulsing dot while pending, a ✓ / ✕ badge that
+// pops in once decided), report id, title, scrollable markdown preview, optional note, Reject /
+// Approve. The card tilts slightly under the pointer (off for touch and reduced motion).
+// The decision is sent by the parent (POST /api/approve, streamed).
 
 import { useId, useState } from "react";
+import { useTilt } from "@/lib/motion";
 import type { Approval, ApprovalState } from "@/lib/types";
-import { CheckIcon, CloseIcon, DocIcon } from "./Icons";
+import { CheckIcon, CloseIcon } from "./Icons";
 import Markdown from "./Markdown";
 
 type Props = {
@@ -16,94 +19,102 @@ type Props = {
 
 const NOTE_MAX = 500; // same limit as the backend
 
+const STATUS: Record<ApprovalState, { text: string; color: string; head: string }> = {
+  pending: { text: "Awaiting your approval", color: "text-amber-text", head: "bg-amber-bg" },
+  running: { text: "Sending your decision…", color: "text-muted", head: "bg-panel-2" },
+  approved: { text: "Approved", color: "text-cyan-text", head: "bg-cyan-bg" },
+  rejected: { text: "Rejected", color: "text-orange-text", head: "bg-orange-bg" },
+};
+
 export default function ApprovalCard({ approval, disabled, onDecide }: Props) {
   const [note, setNote] = useState("");
+  const tilt = useTilt<HTMLElement>(3, 6);
   const ids = useId();
   const { state } = approval;
   const decided = state === "approved" || state === "rejected";
   const locked = disabled || state !== "pending";
+  const status = STATUS[state];
 
   return (
     <section
+      ref={tilt}
       id={`report-${approval.report_id}`} // the command palette's "Open pending report" scrolls here
       tabIndex={-1}
       aria-labelledby={`${ids}-title`}
-      className="overflow-hidden rounded-xl border border-border bg-surface"
+      className={`tilt anim-rise overflow-hidden rounded-[18px] border bg-panel shadow-[var(--depth-card)] ${
+        state === "pending" ? "border-amber-border" : "border-border"
+      }`}
     >
-      <header className="flex items-start gap-3 border-b border-border bg-surface-2 px-4 py-3">
-        <DocIcon className="mt-0.5 h-5 w-5 shrink-0 text-accent-text" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-muted">Report for approval</p>
-          <h3 id={`${ids}-title`} className="font-semibold text-fg">{approval.title}</h3>
+      <header className={`flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-4 py-3 sm:px-5 ${status.head}`}>
+        <div className="flex items-center gap-2.5">
+          <StatusMark state={state} />
+          <span role="status" className={`text-[13px] font-semibold ${status.color}`}>{status.text}</span>
         </div>
-        <StatusPill state={state} />
+        <span className="num text-[11px] text-muted">{approval.report_id}</span>
       </header>
 
-      <div
-        className="max-h-80 overflow-y-auto px-4 py-3 text-sm"
-        tabIndex={0}
-        role="region"
-        aria-label={`Preview of ${approval.title}`}
-      >
-        <Markdown text={approval.preview_md} />
-      </div>
+      <div className="flex flex-col gap-3 p-4 sm:p-5">
+        <h3 id={`${ids}-title`} className="text-xl font-semibold">{approval.title}</h3>
+        <div className="max-h-80 overflow-y-auto text-sm text-text-2" tabIndex={0} role="region" aria-label={`Preview of ${approval.title}`}>
+          <Markdown text={approval.preview_md} />
+        </div>
 
-      {!decided && (
-        <div className="border-t border-border px-4 py-3">
-          <label htmlFor={`${ids}-note`} className="text-sm font-medium text-fg">
-            Note <span className="font-normal text-muted">(optional)</span>
-          </label>
-          <textarea
-            id={`${ids}-note`}
-            value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
-            maxLength={NOTE_MAX}
-            rows={2}
-            disabled={locked}
-            placeholder="e.g. Checked with the sales team"
-            className="mt-1 w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg placeholder:text-muted disabled:opacity-60"
-          />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={locked}
-              onClick={() => onDecide(approval.report_id, "approve", note)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-on-accent hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <CheckIcon className="h-4 w-4" />
-              Approve
-            </button>
+        {!decided && (
+          <div className="flex flex-wrap items-end gap-2.5 pt-1.5">
+            <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-1">
+              <label htmlFor={`${ids}-note`} className="text-xs text-muted">Note (optional)</label>
+              <input
+                id={`${ids}-note`}
+                value={note}
+                onChange={(e) => setNote(e.target.value.slice(0, NOTE_MAX))}
+                maxLength={NOTE_MAX}
+                disabled={locked}
+                placeholder="e.g. Share with the Khulna team"
+                className="h-11 rounded-[10px] border border-border-strong bg-bg px-3 text-text placeholder:text-dim disabled:opacity-60"
+              />
+            </div>
             <button
               type="button"
               disabled={locked}
               onClick={() => onDecide(approval.report_id, "reject", note)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-danger-border bg-surface px-4 py-2 text-sm font-semibold text-danger-fg hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50"
+              className="lift h-11 rounded-[10px] border border-border-strong px-[18px] font-semibold text-text disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <CloseIcon className="h-4 w-4" />
               Reject
             </button>
-            {state === "running" && (
-              <span role="status" className="text-sm text-muted">Sending your decision…</span>
-            )}
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() => onDecide(approval.report_id, "approve", note)}
+              className="lift h-11 rounded-[10px] bg-amber px-[18px] font-semibold text-on-amber shadow-[0_4px_0_var(--amber-key)] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Approve
+            </button>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </section>
   );
 }
 
-function StatusPill({ state }: { state: ApprovalState }) {
-  const styles: Record<ApprovalState, [string, string]> = {
-    pending: ["Awaiting approval", "border-warn-border bg-warn-bg text-warn-fg"],
-    running: ["Sending…", "border-border bg-surface text-muted"],
-    approved: ["Approved", "border-ok-border bg-ok-bg text-ok-fg"],
-    rejected: ["Rejected", "border-danger-border bg-danger-bg text-danger-fg"],
-  };
-  const [label, cls] = styles[state];
+function StatusMark({ state }: { state: ApprovalState }) {
+  if (state === "approved" || state === "rejected") {
+    const Icon = state === "approved" ? CheckIcon : CloseIcon;
+    return (
+      <span
+        aria-hidden
+        className={`anim-pop-badge flex h-[22px] w-[22px] items-center justify-center rounded-full ${
+          state === "approved" ? "bg-cyan text-on-cyan" : "bg-orange text-bg"
+        }`}
+      >
+        <Icon className="h-3 w-3" />
+      </span>
+    );
+  }
   return (
-    <span className={`shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cls}`}>
-      {state === "approved" && <CheckIcon className="-mt-0.5 mr-1 inline h-3.5 w-3.5" />}
-      {label}
-    </span>
+    <span
+      aria-hidden
+      className={`anim-pulse h-2.5 w-2.5 rounded-full ${state === "pending" ? "bg-amber" : "bg-cyan"}`}
+      style={{ "--pulse-color": state === "pending" ? "var(--amber-glow)" : "var(--cyan-glow)" } as React.CSSProperties}
+    />
   );
 }

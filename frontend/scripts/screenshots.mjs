@@ -1,4 +1,7 @@
 // Screenshots of the running app at 1440 and 390 px, dark and light, plus layout checks.
+// Shots: the home screen, a conversation (mocked chat from tests/fixtures/conversation.json with
+// a 3D bar chart, a line chart, a donut, a table answer and a pending approval card, loaded the
+// way a reload restores a saved chat) and the command palette.
 //
 //   1. Start the backend (port 8000) and `npm run dev` (port 3000).
 //   2. npm run screenshots              (or BASE_URL=http://localhost:3000 node scripts/screenshots.mjs)
@@ -7,13 +10,14 @@
 // overflow and any overlapping text. It never sends a chat: POSTs to /api/chat and /api/approve
 // are blocked, so no LLM is called. Motion is reduced, so count-ups show their final values.
 
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = new URL("../screenshots/", import.meta.url);
 const WIDTHS = [1440, 390];
 const THEMES = ["dark", "light"];
+const CHAT = JSON.parse(await readFile(new URL("../tests/fixtures/conversation.json", import.meta.url), "utf8"));
 
 /** Runs in the page: elements sticking out to the right, and text boxes that overlap. */
 function layoutProblems() {
@@ -29,6 +33,8 @@ function layoutProblems() {
     return false;
   };
   const visible = (el) => {
+    const closed = el.closest("details:not([open])"); // a closed <details> shows only its summary
+    if (closed && !el.closest("summary")) return false;
     const s = getComputedStyle(el);
     const r = el.getBoundingClientRect();
     return s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0 && r.width > 0 && r.height > 0;
@@ -57,41 +63,53 @@ function layoutProblems() {
   return problems.slice(0, 15);
 }
 
-async function shoot(browser, theme, width, { palette = false } = {}) {
+async function shoot(browser, theme, width, mode = "home") {
   const context = await browser.newContext({
     viewport: { width, height: width >= 1024 ? 900 : 844 },
     deviceScaleFactor: 1,
     reducedMotion: "reduce",
     colorScheme: theme,
   });
-  await context.addInitScript((t) => {
-    try {
-      localStorage.setItem("bizpilot.theme", t);
-    } catch {}
-  }, theme);
+  await context.addInitScript(
+    ([t, chat]) => {
+      try {
+        localStorage.setItem("bizpilot.theme", t);
+        if (!chat) return;
+        // A saved chat, exactly as lib/storage.ts writes it (no request is made to show it).
+        localStorage.setItem("bizpilot.session_id", chat.sessionId);
+        localStorage.setItem(`bizpilot.chat.${chat.sessionId}`, JSON.stringify(chat));
+        const title = chat.messages[0].text;
+        localStorage.setItem("bizpilot.recent", JSON.stringify([{ id: chat.sessionId, title, updatedAt: Date.now() }]));
+      } catch {}
+    },
+    [theme, mode === "chat" ? CHAT : null],
+  );
   // Never start a chat or a model call from a screenshot run.
   await context.route(/\/api\/(chat|approve|health\/llm)/, (route) => route.abort());
   const page = await context.newPage();
   await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.getByText(/DATA AS OF/).waitFor({ timeout: 15000 });
+  const ready = mode === "chat" ? page.getByRole("log").getByText(CHAT.messages[0].text) : page.getByText(/DATA AS OF/);
+  await ready.waitFor({ timeout: 15000 });
 
-  // Grow the window to the content's height so one screenshot shows the whole page.
-  const height = await page.evaluate(() => {
-    const scroller = document.querySelector("main > div");
-    const header = document.querySelector("header");
-    return Math.ceil((header?.offsetHeight ?? 0) + (scroller?.scrollHeight ?? document.body.scrollHeight));
+  // Grow the window by the main scroller's hidden height so one screenshot shows everything.
+  const extra = await page.evaluate(() => {
+    const scrollers = [...document.querySelectorAll("main *")].filter(
+      (el) => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight,
+    );
+    return Math.max(0, ...scrollers.map((el) => el.scrollHeight - el.clientHeight));
   });
-  await page.setViewportSize({ width, height: Math.max(height, width >= 1024 ? 900 : 844) });
+  const base = page.viewportSize().height;
+  await page.setViewportSize({ width, height: base + Math.ceil(extra) });
+  await page.waitForTimeout(400); // charts measure their new width
 
-  let label = `home-${width}-${theme}`;
-  if (palette) {
+  let label = `${mode}-${width}-${theme}`;
+  if (mode === "palette") {
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox").waitFor();
     await page.keyboard.type("target");
-    label = `palette-${width}-${theme}`;
   }
   await page.screenshot({ path: new URL(`${label}.png`, OUT).pathname.replace(/^\/(\w:)/, "$1") });
-  const problems = palette ? [] : await page.evaluate(layoutProblems);
+  const problems = mode === "palette" ? [] : await page.evaluate(layoutProblems);
   await context.close();
   return { label, problems };
 }
@@ -101,10 +119,10 @@ const browser = await chromium.launch();
 let failed = 0;
 try {
   const runs = [];
-  for (const theme of THEMES) for (const width of WIDTHS) runs.push([theme, width, {}]);
-  runs.push(["dark", 1440, { palette: true }], ["light", 390, { palette: true }]);
-  for (const [theme, width, opts] of runs) {
-    const { label, problems } = await shoot(browser, theme, width, opts);
+  for (const mode of ["home", "chat"]) for (const theme of THEMES) for (const width of WIDTHS) runs.push([theme, width, mode]);
+  runs.push(["dark", 1440, "palette"], ["light", 390, "palette"]);
+  for (const [theme, width, mode] of runs) {
+    const { label, problems } = await shoot(browser, theme, width, mode);
     console.log(`${problems.length ? "✗" : "✓"} ${label}.png${problems.length ? "" : "  (no overflow, no overlapping text)"}`);
     for (const p of problems) console.log(`    ${p}`);
     failed += problems.length ? 1 : 0;
