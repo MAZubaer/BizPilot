@@ -189,3 +189,45 @@ def test_procurement_policy_matches_the_data_rules():
     assert "| 1,00,001 to 5,00,000 | Head of Division |" in text
     assert "| Above 5,00,000 | Director |" in text
     assert "above BDT 2,00,000, at least three written quotations" in text
+
+
+# ----------------------------------------------------------------------------- every procurement rule, plain SQL
+
+LEVEL = "CASE {col} WHEN 'Manager' THEN 1 WHEN 'Head of Division' THEN 2 ELSE 3 END"
+REQUIRED = "CASE WHEN {amount} <= 100000 THEN 1 WHEN {amount} <= 500000 THEN 2 ELSE 3 END"
+
+
+def test_only_planted_pos_break_any_checkable_procurement_rule(conn, truth):
+    """Sections 3.1/3.3 (approver level), 4.1 (quotations) and 3.4 (no splitting: orders to the
+    same vendor within 30 days count as one order) checked with SQL, independent of the generator."""
+    po = truth["P5_P7_purchase_order_violations"]
+    level = rows(conn, f"SELECT id FROM purchase_orders WHERE {LEVEL.format(col='approved_by_role')} "
+                       f"< {REQUIRED.format(amount='amount_bdt')} ORDER BY id")
+    quotes = rows(conn, "SELECT id FROM purchase_orders WHERE amount_bdt > 200000 AND quotations_received < 3 "
+                        "ORDER BY id")
+    split = rows(conn, f"""
+        SELECT o.id FROM purchase_orders o JOIN purchase_orders r
+          ON r.vendor = o.vendor AND ABS(julianday(r.order_date) - julianday(o.order_date)) <= 30
+        GROUP BY o.id
+        HAVING COUNT(*) > 1 AND {LEVEL.format(col='o.approved_by_role')} < {REQUIRED.format(amount='SUM(r.amount_bdt)')}
+        ORDER BY o.id""")
+    assert [r[0] for r in level] == po["approval_level_ids"] == [61, 113, 169]
+    assert [r[0] for r in quotes] == po["three_quotations_ids"] == [81, 152]
+    # A related-orders finding may only be a P5 order (it already needs a Director on its own).
+    assert {r[0] for r in split} <= set(po["approval_level_ids"])
+
+
+def test_generator_checks_each_rule_and_fixes_split_orders():
+    from scripts.generate_data import apply_no_splitting, check_po_rules, po_rule_violations
+    # Two orders to one vendor 10 days apart: 3,00,000 + 2,50,000 = 5,50,000 together -> Director.
+    rows_ = [(1, "2026-01-01", 1, "V", 300_000.0, "Head of Division", 3),
+             (2, "2026-01-11", 1, "V", 250_000.0, "Head of Division", 3),
+             (3, "2026-03-01", 1, "V", 90_000.0, "Manager", 1)]          # 49 days later: not related
+    assert po_rule_violations(rows_)["3.4"] == {1, 2}
+    assert check_po_rules(rows_, set(), set()) == ["3.4 no splitting: related orders below their combined level [1, 2] (not planted)"]
+    fixed = apply_no_splitting(rows_, planted_ids=set())
+    assert [r[5] for r in fixed] == ["Director", "Director", "Manager"] and check_po_rules(fixed, set(), set()) == []
+    assert apply_no_splitting(rows_, planted_ids={1, 2}) == rows_                 # planted orders are never changed
+    bad = [(4, "2026-05-01", 2, "W", 700_000.0, "Manager", 3), (5, "2026-05-01", 2, "X", 300_000.0, "Head of Division", 2)]
+    problems = check_po_rules(bad, set(), set())
+    assert [p.split(":")[0] for p in problems] == ["3.1 approval limits", "3.3 own limit", "4.1 three quotations"]

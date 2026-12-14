@@ -71,7 +71,9 @@ PACER_CACHE_MAX_SHARE = 0.8    # never expect more than 80% of a prompt to be ca
 
 # --- Data agent ---
 DATA_AGENT_MAX_TOOL_CALLS = 4  # per question (PLAN.md 6.1)
-DATA_AGENT_MAX_MODEL_CALLS = 8 # safety stop; normal worst case is 7: 4 tool turns, answer, repair (+1 tool), answer
+DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS = 6  # a data step after a doc step (checks records against policy rules)
+DATA_AGENT_EXTRA_MODEL_CALLS = 4  # safety stop = tool limit + 4: answer, repair (+1 tool), answer, spare
+DATA_AGENT_MAX_MODEL_CALLS = DATA_AGENT_MAX_TOOL_CALLS + DATA_AGENT_EXTRA_MODEL_CALLS   # 8 for a normal question
 DATA_AGENT_FULL_RESULTS_KEPT = 2  # latest tool results sent with rows; older ones keep only their summary
 FALLING_THRESHOLD_PCT = -5.0   # "falling" = lost more than 5% from first to last month of a window
 TREND_SEASONAL_PEAK_PCT = 25.0 # trend: peak month this far above the median month = seasonal

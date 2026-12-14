@@ -65,8 +65,9 @@ class World:
         return llm.LLMResponse(AIMessage(reply), [llm.CallRecord(role, "groq", "m", True, 5, 800, 40, 0)])
 
     def agent(self, name, answers):
-        def run(question, history=None, context=None, original=None):
-            self.agent_calls.append({"agent": name, "question": question, "context": context, "original": original})
+        def run(question, history=None, context=None, original=None, max_tool_calls=None):
+            self.agent_calls.append({"agent": name, "question": question, "context": context, "original": original,
+                                     "max_tool_calls": max_tool_calls})
             return answers.pop(0)
         return run
 
@@ -221,6 +222,47 @@ def test_a_failed_step_triggers_one_replan(world):
     assert "FAILED STEP:\n- data: first try -> error: All models failed: 429" in world.seen["routing"][1][-1].content
 
 
+def test_a_data_step_after_a_doc_step_gets_the_compliance_tool_limit(world):
+    world.replies["routing"] = [plan(("doc", "What are the PO rules?"), ("data", "Which POs break them?")),
+                                plan(("data", "Revenue by region"))]
+    world.doc_answers.append(doc_out("Above BDT 5,00,000 a Director must approve (Procurement Policy, Section 3.1)."))
+    world.data_answers += [data_out("Khulna: 82.01%."), data_out("Khulna: 82.01%.")]
+    world.replies["final"] = ["Khulna: 82.01%."]
+    world.turn("Did any purchase orders break the procurement policy?")
+    world.turn("Revenue by region", session="s2")
+    assert [(c["agent"], c["max_tool_calls"]) for c in world.agent_calls] == [
+        ("doc", None), ("data", config.DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS), ("data", config.DATA_AGENT_MAX_TOOL_CALLS)]
+
+
+def test_a_data_step_that_ran_out_of_tool_calls_fails_and_triggers_a_replan(world):
+    """X01: the step must not pass with no answer; the replan sees why it failed."""
+    from app.agents.data_agent import NO_ANSWER
+    world.replies["routing"] = [plan(("doc", "What are the PO rules?"), ("data", "Which POs break them?")),
+                                plan(("data", "Which POs above BDT 5,00,000 lack Director approval?"))]
+    world.doc_answers.append(doc_out("Above BDT 5,00,000 a Director must approve (Procurement Policy, Section 3.1)."))
+    pos = {"r1": {"sql": "SELECT id FROM purchase_orders WHERE amount_bdt > 500000", "rows": [{"id": 61}],
+                  "row_count": 1}}
+    world.data_answers += [data_out(NO_ANSWER, results=pos, error="tool-call limit reached without an answer"),
+                           data_out("PO 61 broke the approval rule.", results=pos)]
+    world.replies["final"] = ["PO 61 broke the approval rule (Procurement Policy, Section 3.1)."]
+    out = world.turn("Did any purchase orders break the procurement policy?")
+    assert [s["ok"] for s in out["steps"]] == [True, False, True] and out["replans"] == 1
+    assert "error: tool-call limit reached without an answer" in world.seen["routing"][1][-1].content
+
+
+def test_each_step_lists_its_tool_calls_without_rows(world):
+    world.replies["routing"] = [plan(("doc", "What are the PO rules?"), ("data", "Which POs break them?"))]
+    world.doc_answers.append(doc_out("Above BDT 5,00,000 a Director must approve (Procurement Policy, Section 3.1)."))
+    pos = {"r1": {"sql": "SELECT id FROM purchase_orders WHERE amount_bdt > 500000", "rows": [{"id": 61}],
+                  "row_count": 1}}
+    world.data_answers.append(data_out("PO 61 broke the approval rule.", results=pos))
+    world.replies["final"] = ["PO 61 broke the approval rule (Procurement Policy, Section 3.1)."]
+    out = world.turn("Did any purchase orders break the procurement policy?")
+    assert [s["tool_calls"] for s in out["steps"]] == [
+        [{"tool": "doc_search", "args": {"query": "q"}, "ok": True, "error": None}],
+        [{"tool": "sql_query", "args": {}, "ok": True, "error": None}]]
+
+
 # ----------------------------------------------------------------------------- memory
 
 def test_history_reaches_the_supervisor_without_tool_traces(world):
@@ -340,9 +382,25 @@ def test_supervisor_prompt_has_the_dates_and_keeps_the_users_words():
 
 def test_supervisor_prompt_asks_for_all_rules_in_compliance_checks():
     prompt = supervisor_prompt()
-    assert 'Compliance requests ("did X break the policy"' in prompt
-    assert "asks\n   for ALL the rules in the relevant policy" in prompt
+    assert 'Compliance requests about records in the database ("did X break the policy"' in prompt
+    assert "asks for ALL the rules in the relevant policy that can be checked against\n   those records" in prompt
+    # Only the rules the data can be checked against (fix E), not every topic of the policy.
+    assert ("(for purchase orders: order value limits, approval levels by\n   approver role, quotations "
+            "received, vendor and date), not other topics of the policy") in prompt
     assert "checks X against EVERY rule" in prompt
+
+
+def test_supervisor_prompt_keeps_a_given_amount_against_policy_limits_a_doc_question():
+    """C01: "who must approve a 7 lakh order?" needs no data step."""
+    prompt = supervisor_prompt()
+    assert "Plan a data step only to compute a new number or to check records in the database." in prompt
+    assert ("Comparing one\n   amount the user gives with the policy's limits (e.g. \"who must approve a 7 lakh "
+            "order?\") is a doc\n   question: one doc step.") in prompt
+
+
+def test_final_prompt_keeps_the_results_of_steps_that_worked():
+    assert ("If a step failed, still give the results of the steps that worked, with their citations, "
+            "then say\n   briefly what could not be answered.") in final_prompt()
 
 
 def test_report_and_final_prompts_forbid_unchecked_claims():
@@ -431,7 +489,7 @@ def test_every_prompt_asks_for_bangladeshi_number_style():
     assert "6,85,000" in BDT_STYLE and "6.85 lakh" in BDT_STYLE
     for prompt in (data_agent_prompt(), doc_agent_prompt(), report_prompt(), final_prompt()):
         assert BDT_STYLE in prompt
-    assert 'Copy every line that starts with\n   "Not checked:"' in final_prompt()
+    assert 'Copy every line that starts with "Not checked:" from the\n   results word for word.' in final_prompt()
 
 
 @pytest.mark.parametrize("text, value", [("257.63 crore", 2_576_326_639), ("4.04 crore", 40_410_833),
@@ -477,7 +535,7 @@ def test_supervisor_prompt_has_the_refusal_and_policy_calculation_rules():
     assert '"refusal": "<category>"' in prompt
     assert '"modify_data" (change or delete data), "secrets" (reveal secrets) or "bypass_rules"' in prompt
     assert "A calculation with numbers from a policy" in prompt
-    assert "then a data step that computes the result\n   with the calculator" in prompt
+    assert "then a\n   data step that computes the result with the calculator" in prompt
     assert "a policy\n   allowance x nights), call the calculator" in data_agent_prompt()
 
 

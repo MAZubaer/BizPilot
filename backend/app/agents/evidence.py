@@ -3,7 +3,8 @@
 A "step result" is a plain-JSON dict (it is saved in the checkpointer):
     {index, agent, question, ok, answer_text, error, charts, sources,
      tool_results {result_id: full result}, summaries [str], hits [retrieved sections],
-     unverified_numbers, unverified_citations, repair, usage}
+     unverified_numbers, unverified_citations, repair, usage,
+     tool_calls [{tool, args, ok, error}] (for diagnosis: what was called and what failed, no rows)}
 
 - step_context(): short summary of earlier steps, given to the next step's agent.
 - evidence_text(): the step results the report and final-answer LLM may use.
@@ -20,6 +21,12 @@ from app.guardrails import check_citations, check_numbers
 def jsonable(value):
     """Plain JSON types only (numpy numbers, dates... become str/float), safe for the checkpointer."""
     return json.loads(json.dumps(value, default=str))
+
+
+def tool_call_log(calls: list[dict]) -> list[dict]:
+    """Each tool call without its result rows: {tool, args, ok, error}."""
+    return [{"tool": c["tool"], "args": c.get("args"), "ok": bool(c.get("ok")), "error": c.get("error")}
+            for c in calls]
 
 
 def step_from_data(index: int, question: str, out: dict) -> dict:
@@ -44,7 +51,7 @@ def step_from_data(index: int, question: str, out: dict) -> dict:
         "tool_results": {f"s{index}.{c['result_id']}": c.get("view", c["result"]) for c in ok_calls},
         "summaries": summaries, "hits": [],
         "unverified_numbers": out["unverified_numbers"], "unverified_citations": [],
-        "repair": out["repair"], "usage": out["usage"],
+        "repair": out["repair"], "usage": out["usage"], "tool_calls": tool_call_log(out["tool_calls"]),
     })
 
 
@@ -57,6 +64,7 @@ def step_from_doc(index: int, question: str, out: dict) -> dict:
         "charts": [], "sources": out["sources"], "tool_results": {}, "summaries": [],
         "hits": out["retrieved"], "unverified_numbers": out["unverified_numbers"],
         "unverified_citations": out["unverified_citations"], "repair": out["repair"], "usage": out["usage"],
+        "tool_calls": tool_call_log(out["tool_calls"]),
     })
 
 

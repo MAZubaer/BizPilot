@@ -127,7 +127,12 @@ def run_step(state: BizState) -> dict:
     # Each agent gets the supervisor's sub-question, the user's original request and earlier results.
     kwargs = {"context": step_context(state["steps"]), "original": state["request"]}
     if spec["agent"] == "data":
-        step = step_from_data(index + 1, spec["question"], run_data_agent(spec["question"], **kwargs))
+        # After a doc step the data step checks records against policy rules (a compliance check,
+        # one query per rule): it gets more tool calls.
+        after_doc = any(s["agent"] == "doc" for s in state["steps"])
+        limit = config.DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS if after_doc else config.DATA_AGENT_MAX_TOOL_CALLS
+        step = step_from_data(index + 1, spec["question"],
+                              run_data_agent(spec["question"], **kwargs, max_tool_calls=limit))
     else:
         step = step_from_doc(index + 1, spec["question"], run_doc_agent(spec["question"], **kwargs))
     return {"steps": state["steps"] + [step]}
@@ -312,6 +317,7 @@ def build_output(session_id: str, state: dict, interrupts, latency_ms: int) -> d
                    "unverified_numbers": s["unverified_numbers"],
                    "unverified_citations": s["unverified_citations"], "repair": s["repair"],
                    "usage": _compact(s["usage"]),
+                   "tool_calls": s.get("tool_calls", []),   # tool, args, ok, error (no rows); older steps: none
                    "retrieved": [{k: h[k] for k in ("doc_name", "section", "title", "referenced_by") if k in h}
                                  for h in s["hits"]]}
                   for s in steps],

@@ -179,9 +179,12 @@ def op_rank(df, req):
         raise ToolError("rank needs group_by, e.g. ['region'].")
     table = _total(df, req.group_by, req.metric).sort_values(req.metric, ascending=False)
     table.insert(0, "rank", range(1, len(table) + 1))
-    top = table.iloc[0]
-    return table.reset_index(drop=True), (f"Rank 1 by {req.metric}: {_label(top, req.group_by)} "
-                                          f"({_amount(top[req.metric], req.metric)}).")
+    # Every ranked group with its amount ready to copy (up to the LLM_MAX_ROWS rows the model sees).
+    shown = table.head(config.LLM_MAX_ROWS)
+    ranking = "; ".join(f"{r['rank']}. {_label(r, req.group_by)} ({_amount(r[req.metric], req.metric)})"
+                        for _, r in shown.iterrows())
+    more = f"; +{len(table) - len(shown)} more" if len(table) > len(shown) else ""
+    return table.reset_index(drop=True), f"Ranking by {req.metric}: {ranking}{more}."
 
 
 def op_growth_pct(df, req):

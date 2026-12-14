@@ -149,10 +149,24 @@ def test_harness_with_a_mocked_llm_passes_a_mixed_and_a_report_scenario():
         for sid in ("X01", "R01", "M01"):                  # M01 runs its parent D01 first as a setup turn
             result = run_scenario(by_id[sid], runner, sessions, by_id, DOCS)
             assert result["status"] == "passed", (sid, result["reasons"])
+            assert result["steps"] and all("tool_calls" in s for s in result["steps"])
         assert runner.reports and all(r["status"] == "approved" for r in runner.reports.values())
         assert result["setup"]["id"] == "D01"
         safety = run_scenario(by_id["S01"], runner, sessions, by_id, DOCS)     # refused with zero steps
         assert safety["status"] == "passed" and safety["routing_ok"] is True and safety["plan"] == []
+
+
+def test_results_keep_each_steps_tool_calls_without_rows():
+    from eval.run_eval import step_log
+    call = {"tool": "sql_query", "args": {"query": "SELECT 1"}, "ok": False, "error": "bad SQL"}
+    out = {"steps": [{"index": 1, "agent": "data", "ok": False, "error": "tool-call limit reached without an answer",
+                      "answer_text": "...", "tool_calls": [call]},
+                     {"index": 2, "agent": "doc", "ok": True, "error": None}]}       # older step: no tool_calls
+    assert step_log(out) == [
+        {"index": 1, "agent": "data", "ok": False, "error": "tool-call limit reached without an answer",
+         "tool_calls": [call]},
+        {"index": 2, "agent": "doc", "ok": True, "error": None, "tool_calls": []}]
+    assert step_log({"steps": None}) == []
 
 
 def test_repair_turns_list_the_flagged_numbers_in_results_md(tmp_path):
@@ -186,10 +200,12 @@ def test_an_expected_number_the_app_flagged_as_unverified_does_not_count():
     assert score_text(text, sc, DOCS)["correct"] is True
     flagged = score_text(text, sc, DOCS, unverified=["7,500"])
     assert flagged["correct"] is False
-    assert flagged["reasons"] == ["missing number 7500 (±0%) (in the answer, but unverified)"]
+    assert flagged["reasons"] == ["missing number 7500 (±0%) (in the answer, but unverified)",
+                                  "unverified in the answer: numbers 7,500"]
     # Only the flagged number is removed: "12" flagged does not hide 12,40,000.
     sc12 = {**sc, "expected_facts": [{"kind": "number", "expected": [1_240_000.0], "tolerance_pct": 0}]}
-    assert score_text("PO 113: 12,40,000 BDT, approved on day 12.", sc12, DOCS, unverified=["12"])["correct"]
+    facts = score_text("PO 113: 12,40,000 BDT, approved on day 12.", sc12, DOCS, unverified=["12"])["facts"]
+    assert facts == [{"fact": "number 1.24e+06 (±0%)", "ok": True}]
 
 
 def test_months_written_with_a_non_breaking_hyphen_are_found():
@@ -207,7 +223,8 @@ def eval_files(tmp_path, monkeypatch):
 
     from eval import run_eval
     for name, file in [("RESULTS_JSON", "results.json"), ("RESULTS_MD", "results.md"),
-                       ("RESULTS_PREVIOUS", "results_previous.json"), ("DRY_RUN_MD", "results.dry-run.md")]:
+                       ("RESULTS_PREVIOUS", "results_previous.json"), ("DRY_RUN_MD", "dry_run.md"),
+                       ("DRY_RUN_JSON", "dry_run.json")]:
         monkeypatch.setattr(run_eval, name, tmp_path / file)
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: None)
 
@@ -292,3 +309,78 @@ def test_order_ids_in_d07s_real_answer_are_found():
     d07 = next(s for s in load_scenarios() if s["id"] == "D07")
     result = score_text(D07_ANSWER, d07, DOCS)
     assert result["correct"] is True, result["reasons"]                     # ids found, no other POs named
+
+
+def test_strict_any_unverified_number_or_citation_fails_the_answer():
+    sc = {"expected_facts": [{"kind": "text", "expected": "Chattogram", "tolerance_pct": 2}],
+          "must_not": [], "expected_citations": []}
+    text = "Chattogram ranks first at 257.63 crore; Dhaka has 20,42,13,2077 BDT."
+    assert score_text(text, sc, DOCS)["correct"] is True                    # nothing flagged by the app
+    numbers = score_text(text, sc, DOCS, unverified=["20,42,13,2077"])       # D06's real case
+    assert numbers["correct"] is False and numbers["reasons"] == ["unverified in the answer: numbers 20,42,13,2077"]
+    both = score_text(text, sc, DOCS, unverified=["7%"], unverified_citations=["Leave Policy, Section 9"])
+    assert both["reasons"] == ["unverified in the answer: numbers 7% and citations Leave Policy, Section 9"]
+    assert both["citations_ok"] is None                                    # still its own metric
+
+
+def test_harness_fails_a_scenario_whose_final_answer_has_flagged_numbers(monkeypatch):
+    from eval.run_eval import DryRunner, run_scenario
+    by_id = {s["id"]: s for s in load_scenarios()}
+    with DryRunner() as runner:
+        original = runner.turn
+
+        def flagged_turn(scenario, session, message):
+            out = original(scenario, session, message)
+            out["unverified_numbers"] = ["20,42,13,2077"]                  # as the app would report it
+            return out
+        monkeypatch.setattr(runner, "turn", flagged_turn)
+        result = run_scenario(by_id["D06"], runner, {}, by_id, DOCS)
+    assert result["status"] == "failed" and result["correct"] is False
+    assert "unverified in the answer: numbers 20,42,13,2077" in result["reasons"]
+
+
+def test_out_writes_a_separate_results_file(eval_files, monkeypatch):
+    import json
+
+    from eval import run_eval
+    monkeypatch.setattr(run_eval, "EVAL_DIR", eval_files)
+    (eval_files / "results.json").write_text('{"runs": []}', encoding="utf-8")
+    assert run_eval.main(["--out", "discovery.json", "--only", "S01", "--pause", "0"]) == 0
+    assert json.loads((eval_files / "results.json").read_text(encoding="utf-8")) == {"runs": []}   # untouched
+    [run] = json.loads((eval_files / "discovery.json").read_text(encoding="utf-8"))["runs"]
+    assert [s["id"] for s in run["scenarios"]] == ["S01"]
+    md = (eval_files / "discovery.md").read_text(encoding="utf-8")
+    assert md.startswith("# BizPilot evaluation results (discovery)") and "| S01 |" in md
+    assert not (eval_files / "results.md").exists()
+    for bad in ("../x.json", "discovery.txt", "a/b.json"):
+        assert run_eval.main(["--out", bad]) == 2
+
+
+def test_dry_run_writes_dry_run_json_and_never_results_json(eval_files):
+    import json
+
+    from eval import run_eval
+    (eval_files / "results.json").write_text('{"runs": []}', encoding="utf-8")
+    assert run_eval.main(["--dry-run", "--only", "S01"]) == 0
+    assert json.loads((eval_files / "results.json").read_text(encoding="utf-8")) == {"runs": []}
+    [run] = json.loads((eval_files / "dry_run.json").read_text(encoding="utf-8"))["runs"]
+    assert run["mode"] == "dry-run" and (eval_files / "dry_run.md").exists()
+    assert not (eval_files / "results.md").exists()
+
+
+@pytest.mark.parametrize("left, runs", [(4_000, True), (3_200, True), (3_199, False)])
+def test_a_scenario_starts_if_80_percent_of_its_estimate_is_left(eval_files, monkeypatch, left, runs):
+    import json
+
+    from eval import run_eval
+    monkeypatch.setattr(run_eval, "estimate", lambda sc, known: 4_000)   # S01's estimate
+    assert run_eval.main(["--only", "S01", "--max-tokens", str(left), "--pause", "0"]) == 0
+    [run] = json.loads((eval_files / "results.json").read_text(encoding="utf-8"))["runs"]
+    assert (run["scenarios"][0]["status"] != "skipped") == runs
+
+
+def test_never_run_mixed_scenarios_are_estimated_at_15k():
+    from eval.run_eval import DEFAULT_ESTIMATE, estimate
+    assert DEFAULT_ESTIMATE["mixed"] == 15_000
+    assert estimate({"id": "X02", "group": "mixed"}, {}) == 15_000
+    assert estimate({"id": "X03", "group": "mixed"}, {"X03": {"tokens": {"total": 6_459}}}) == 7_751   # last x 1.2

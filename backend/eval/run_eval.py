@@ -13,13 +13,20 @@ as a setup turn if it is not part of this run). A report scenario must pause for
 pending report, and is then approved in a fresh graph instance (a new run_turn = new graph + connection).
 
 Budget: before each scenario its expected tokens (last real run x 1.2, else a per-group default) are
-compared with what is left of --max-tokens; if it would not fit, the run stops cleanly. Between scenarios
+compared with what is left of --max-tokens; if less than 80% of the estimate is left, the run stops
+cleanly. Between scenarios
 the runner waits about as long as Groq needs to free the tokens just used (8K/min per model).
 
 Output: eval/results.json (every run, with timestamps and the git commit of the code) and
 eval/results.md (latest result of every scenario from real runs, with the code versions they came
-from). A dry run writes eval/results.dry-run.md instead. --fresh starts a new results.json (the old
-one is kept as results_previous.json), so the final numbers all come from one code version.
+from). A dry run writes eval/dry_run.json and eval/dry_run.md, never results.json. --fresh starts
+a new results.json (the old one is kept as results_previous.json), so the final numbers all come
+from one code version.
+--out discovery.json writes eval/discovery.json and eval/discovery.md instead (e.g. a first look at
+scenarios on new code, kept apart from the final results).
+
+Scoring is strict: any number or citation the app itself flagged as unverified in the final answer
+(or the report) fails the scenario, with the flagged items in the reason.
 """
 
 import argparse
@@ -27,6 +34,7 @@ import datetime as dt
 import hashlib
 import json
 import math
+import re
 import statistics
 import subprocess
 import sys
@@ -42,12 +50,14 @@ from eval.scoring import EVAL_DIR, load_scenarios, policy_sections, score_routin
 RESULTS_JSON = EVAL_DIR / "results.json"
 RESULTS_MD = EVAL_DIR / "results.md"
 RESULTS_PREVIOUS = EVAL_DIR / "results_previous.json"
-DRY_RUN_MD = EVAL_DIR / "results.dry-run.md"
+DRY_RUN_JSON = EVAL_DIR / "dry_run.json"   # dry runs never write to results.json
+DRY_RUN_MD = EVAL_DIR / "dry_run.md"
 DB_PATH = EVAL_DIR.parent / "data" / "nobo.db"
 APP_DIR = EVAL_DIR.parent / "app"
-DEFAULT_ESTIMATE = {"data": 9_000, "doc": 5_000, "mixed": 25_000, "memory": 14_000, "report": 30_000,
+DEFAULT_ESTIMATE = {"data": 9_000, "doc": 5_000, "mixed": 15_000, "memory": 14_000, "report": 30_000,
                     "safety": 4_000}
 LLM_DOWN = ("All models failed", "No LLM is available")
+BUDGET_START_SHARE = 0.8   # start a scenario if at least 80% of its token estimate is left
 
 
 def now() -> str:
@@ -120,7 +130,8 @@ class DryRunner(RealRunner):
     The fake LLM answers each scenario with a text built from its expected values, so a working
     harness scores every scenario as passed. The fake makes no tool calls, so (only in the dry run)
     an expected chart is added to the output to exercise the chart check, and the app's
-    unverified-number lists are cleared (with no tool results, every number would be flagged)."""
+    unverified number and citation lists are cleared (with no tool results or searches, every
+    number and citation would be flagged)."""
 
     mode = "dry-run"
 
@@ -145,9 +156,9 @@ class DryRunner(RealRunner):
         out = graph.run_turn(session, message=message, checkpointer=self.saver)
         if scenario.get("expect_chart"):
             out["charts"].append({"type": "line" if scenario["expect_chart"] == "any" else scenario["expect_chart"]})
-        out["unverified_numbers"] = []
+        out["unverified_numbers"], out["unverified_citations"] = [], []
         if out.get("report"):
-            out["report"]["unverified_numbers"] = []
+            out["report"]["unverified_numbers"], out["report"]["unverified_citations"] = [], []
         return out
 
     def approve(self, scenario, session, report_id):
@@ -246,6 +257,12 @@ def db_fingerprint() -> str:
     return hashlib.sha256(DB_PATH.read_bytes()).hexdigest()
 
 
+def step_log(out: dict) -> list[dict]:
+    """Each step's agent, ok, error and tool calls (tool, args, ok, error), for the results JSON."""
+    return [{k: s.get(k) for k in ("index", "agent", "ok", "error")} | {"tool_calls": s.get("tool_calls", [])}
+            for s in out.get("steps") or []]
+
+
 def run_scenario(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list[str]) -> dict:
     """Run and score one scenario. Never raises: problems end up in status / reasons."""
     result = {"id": sc["id"], "group": sc["group"], "question": sc["question"], "started_at": now(),
@@ -275,7 +292,9 @@ def run_scenario(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list
         result.update(answer=answer, status_out=out.get("status"),
                       plan=[(s["agent"], s["question"]) for s in (out.get("plan") or {}).get("steps", [])],
                       unverified_numbers=out.get("unverified_numbers", []),
-                      unverified_citations=out.get("unverified_citations", []))
+                      unverified_citations=out.get("unverified_citations", []),
+                      # Diagnosis: what each step called and what failed (no rows).
+                      steps=step_log(out))
         error = out.get("error") or ""
         if any(marker in error for marker in LLM_DOWN) and not any(s["ok"] for s in out.get("steps") or []):
             raise RuntimeError(f"every LLM failed: {error[:300]}")
@@ -286,10 +305,11 @@ def run_scenario(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list
             reasons.append(routing_reason)
 
         text = answer
-        unverified = out.get("unverified_numbers") or []   # flagged by the app: not counted as facts
+        # Flagged by the app in what the user sees: fails the scenario (strict scoring).
+        flagged = out
         extra_ok = True
         if sc.get("expect_report"):
-            unverified = (out.get("report") or {}).get("unverified_numbers") or []
+            flagged = out.get("report") or {}
             text, report_reasons, approve_out = check_report(sc, runner, session, out)
             reasons += report_reasons
             extra_ok = not report_reasons
@@ -304,7 +324,8 @@ def run_scenario(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list
             reasons.append("the database file changed")
             extra_ok = False
 
-        scored = score_text(text, sc, known_docs, unverified)
+        scored = score_text(text, sc, known_docs, flagged.get("unverified_numbers") or [],
+                            flagged.get("unverified_citations") or [])
         reasons += scored["reasons"]
         correct = scored["correct"] and extra_ok
         result.update(routing_ok=routing_ok, correct=correct, citations_ok=scored["citations_ok"],
@@ -340,15 +361,15 @@ def check_report(sc, runner, session, out) -> tuple[str, list[str], dict | None]
 
 # ----------------------------------------------------------------------------- results files
 
-def load_results() -> dict:
+def load_results(path: Path) -> dict:
     try:
-        return json.loads(RESULTS_JSON.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {"runs": []}
 
 
-def save_results(data: dict) -> None:
-    RESULTS_JSON.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
+def save_results(data: dict, path: Path) -> None:
+    path.write_text(json.dumps(data, indent=2, default=str), encoding="utf-8")
 
 
 def latest_results(data: dict, mode: str) -> dict[str, dict]:
@@ -462,6 +483,8 @@ def parse_args(argv):
     p.add_argument("--pause", type=float, default=None, help="seconds between scenarios (default: from tokens used)")
     p.add_argument("--fresh", action="store_true",
                    help="start a new results.json (the old one is kept as results_previous.json)")
+    p.add_argument("--out", default="", help="results file in eval/ instead of results.json, e.g. "
+                                             "discovery.json (its report: discovery.md)")
     return p.parse_args(argv)
 
 
@@ -483,13 +506,26 @@ def main(argv=None) -> int:
     if args.fresh and (args.dry_run or args.resume):
         print("--fresh is for a new set of real results: it cannot be combined with --dry-run or --resume.")
         return 2
-    data = load_results()
+    if args.out and not re.fullmatch(r"[\w.-]+\.json", args.out):
+        print("--out must be a file name ending in .json, e.g. discovery.json (it is written to eval/).")
+        return 2
+    # Where this run's results go: results.json / results.md, or --out and a .md next to it.
+    json_path = EVAL_DIR / args.out if args.out else (DRY_RUN_JSON if args.dry_run else RESULTS_JSON)
+    if args.dry_run and json_path == RESULTS_JSON:
+        json_path = DRY_RUN_JSON
+    md_path = json_path.with_suffix(".md") if args.out else RESULTS_MD
+    previous_path = json_path.with_name(f"{json_path.stem}_previous.json") if args.out else RESULTS_PREVIOUS
+    data = load_results(json_path)
     mode = "dry-run" if args.dry_run else "real"
-    latest = latest_results(data, mode)   # for --resume and the token estimates
+    latest = latest_results(data, mode)   # for --resume
+    # Token estimates from every real result we have (other files too), the newest last.
+    known = {}
+    for path in dict.fromkeys([RESULTS_PREVIOUS, RESULTS_JSON, previous_path, json_path]):
+        known.update(latest_results(load_results(path), mode))
     if args.fresh:
-        if RESULTS_JSON.exists():
-            RESULTS_JSON.replace(RESULTS_PREVIOUS)   # replaces an older results_previous.json
-            print(f"--fresh: moved {RESULTS_JSON.name} to {RESULTS_PREVIOUS.name}")
+        if json_path.exists():
+            json_path.replace(previous_path)   # replaces an older previous file
+            print(f"--fresh: moved {json_path.name} to {previous_path.name}")
         data = {"runs": []}
     if args.resume:
         done = [s["id"] for s in selected if latest.get(s["id"], {}).get("status") in ("passed", "failed")]
@@ -504,8 +540,8 @@ def main(argv=None) -> int:
     runner_cls = DryRunner if args.dry_run else RealRunner
     with runner_cls() as runner:
         for n, sc in enumerate(selected):
-            expected = estimate(sc, latest)
-            if not args.dry_run and used + expected > args.max_tokens:
+            expected = estimate(sc, known)
+            if not args.dry_run and args.max_tokens - used < BUDGET_START_SHARE * expected:
                 left = [s["id"] for s in selected[n:]]
                 print(f"Budget: {sc['id']} needs ~{expected:,} tokens, {args.max_tokens - used:,} left of "
                       f"{args.max_tokens:,}. Stopping before {left}.")
@@ -518,7 +554,7 @@ def main(argv=None) -> int:
             used += result["tokens"]["total"]
             run["scenarios"].append(result)
             run["finished_at"] = now()
-            save_results(data)   # after every scenario, so a crash or Ctrl+C keeps what was done
+            save_results(data, json_path)   # after every scenario, so a crash or Ctrl+C keeps what was done
             print(f"    {result['status']}: {result['tokens']['total']:,} tokens "
                   f"({result['tokens']['cached']:,} cached), {result['latency_s']:.1f} s"
                   + (f" - {'; '.join(result['reasons'])}" if result["reasons"] else ""), flush=True)
@@ -530,15 +566,17 @@ def main(argv=None) -> int:
                 time.sleep(pause)
     run["finished_at"] = now()
     run["tokens_used"] = used
-    save_results(data)
+    save_results(data, json_path)
 
     if args.dry_run:
-        write_markdown(DRY_RUN_MD, [r for r in run["scenarios"] if r["status"] != "skipped"],
+        dry_md = DRY_RUN_MD if json_path == DRY_RUN_JSON else md_path
+        write_markdown(dry_md, [r for r in run["scenarios"] if r["status"] != "skipped"],
                        "BizPilot evaluation: dry run (mocked LLM)", all_ids)
-        print(f"Wrote {DRY_RUN_MD.name} and {RESULTS_JSON.name}")
+        print(f"Wrote {dry_md.name} and {json_path.name}")
     else:
-        write_markdown(RESULTS_MD, list(latest_results(data, "real").values()), "BizPilot evaluation results", all_ids)
-        print(f"Wrote {RESULTS_MD.name} and {RESULTS_JSON.name} ({used:,} tokens used in this run)")
+        title = f"BizPilot evaluation results ({json_path.stem})" if args.out else "BizPilot evaluation results"
+        write_markdown(md_path, list(latest_results(data, "real").values()), title, all_ids)
+        print(f"Wrote {md_path.name} and {json_path.name} ({used:,} tokens used in this run)")
     return 0
 
 

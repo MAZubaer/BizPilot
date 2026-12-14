@@ -279,9 +279,12 @@ def citation_found(text: str, doc: str, section: str, known_docs: list[str]) -> 
     return False
 
 
-def score_text(text: str, scenario: dict, known_docs: list[str], unverified: list[str] = ()) -> dict:
+def score_text(text: str, scenario: dict, known_docs: list[str], unverified: list[str] = (),
+               unverified_citations: list[str] = ()) -> dict:
     """Correctness and citations of one answer. Returns {correct, citations_ok, reasons, facts}.
-    `unverified` = the numbers the app itself flagged in this answer (they do not count as facts)."""
+    `unverified` / `unverified_citations` = what the app itself flagged in this answer. Strict:
+    any of them fails the answer (the user sees a flagged number), and flagged numbers never
+    count as expected facts."""
     reasons, facts = [], []
     text = normalise_dashes(text)
     for fact in scenario["expected_facts"]:
@@ -292,6 +295,10 @@ def score_text(text: str, scenario: dict, known_docs: list[str], unverified: lis
     for item in scenario["must_not"]:
         if reason := check_must_not(text, item):
             reasons.append(f"must not: {reason}")
+    if unverified or unverified_citations:
+        flagged = [f"numbers {', '.join(unverified)}"] if unverified else []
+        flagged += [f"citations {'; '.join(unverified_citations)}"] if unverified_citations else []
+        reasons.append("unverified in the answer: " + " and ".join(flagged))
     correct = not reasons
     citations_ok = None
     if scenario["expected_citations"]:

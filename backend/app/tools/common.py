@@ -32,10 +32,12 @@ def indian_digits(x: float) -> str:
 
 def bdt_text(x: float) -> str:
     """A BDT amount in the forms the answers use, ready to copy (the LLM never converts):
-    '18,41,89,167 BDT = 18.42 crore', '6,85,000 BDT = 6.85 lakh', '45,000 BDT'."""
-    text = f"{indian_digits(x)} BDT"
+    '257.63 crore (2,576,326,639 BDT)', '6,85,000 BDT = 6.85 lakh', '45,000 BDT'.
+    From 1 crore up the crore form comes first and the full digits (plain commas) are only a
+    reference in brackets: answers write crore amounts with 2 decimals, never all the digits."""
     if abs(x) >= 1e7:
-        return f"{text} = {x / 1e7:.2f} crore"
+        return f"{x / 1e7:.2f} crore ({x:,.0f} BDT)"
+    text = f"{indian_digits(x)} BDT"
     if abs(x) >= 1e5:
         return f"{text} = {x / 1e5:.2f} lakh"
     return text

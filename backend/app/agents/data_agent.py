@@ -6,8 +6,9 @@ Graph:  START -> model -> (tool call?) -> tools -> model -> ... -> check -> (rep
   chart specs stay in the graph state and are returned for the frontend.
 - Every tool result gets an id (r1, r2, ...). chart_spec takes that id instead of the rows,
   so the model never has to copy data (fewer tokens, no copied-wrong numbers).
-- At most DATA_AGENT_MAX_TOOL_CALLS tool calls per question. After that the model is called
-  without tools and told to answer with what it has.
+- At most DATA_AGENT_MAX_TOOL_CALLS tool calls per question (DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS
+  when the graph passes a higher limit for a compliance check). After that the model is called
+  without tools and told to answer with what it has. No answer at all = an error (the step fails).
 - Tool errors go back to the model as the tool result, so it can fix its arguments.
 - Numbers guardrail: if the answer has numbers the model was never shown (its tool views: max 30
   rows + summaries, earlier-step context and the question itself; not the hidden rows), the model gets ONE repair
@@ -157,7 +158,8 @@ class DataAgentState(TypedDict):
     charts: Annotated[list[dict], operator.add]
     tool_log: Annotated[list[dict], operator.add]
     llm_calls: Annotated[list[dict], operator.add]
-    tool_limit: int        # DATA_AGENT_MAX_TOOL_CALLS; the repair turn allows one more call
+    tool_limit: int        # DATA_AGENT_MAX_TOOL_CALLS (or the compliance limit); the repair turn allows one more
+    model_limit: int       # safety stop: tool limit + DATA_AGENT_EXTRA_MODEL_CALLS
     repair: dict | None    # {draft, flagged_numbers} once the one repair turn has run
     error: str | None
 
@@ -268,7 +270,7 @@ def check_answer(state: DataAgentState) -> dict:
     answer = state["messages"][-1].text
     unverified = _unverified(answer, state["seen"])
     if (not unverified or state["repair"]
-            or state["model_calls"] >= config.DATA_AGENT_MAX_MODEL_CALLS):
+            or state["model_calls"] >= state["model_limit"]):
         return {}
     note = REPAIR_NOTE.format(numbers=", ".join(unverified))
     return {"messages": [HumanMessage(note)], "repair": {"draft": answer, "flagged_numbers": unverified},
@@ -280,7 +282,7 @@ def after_model(state: DataAgentState) -> str:
     if state["error"] or not isinstance(last, AIMessage):
         return END
     if last.tool_calls:
-        return "tools" if state["model_calls"] < config.DATA_AGENT_MAX_MODEL_CALLS else END
+        return "tools" if state["model_calls"] < state["model_limit"] else END
     return "check"
 
 
@@ -304,14 +306,21 @@ def build_graph():
 GRAPH = build_graph()
 
 
+NO_ANSWER = "I could not finish this analysis within the tool-call limit. Please ask a narrower question."
+
+
 def run_data_agent(question: str, history: list[BaseMessage] | None = None,
-                   context: str | None = None, original: str | None = None) -> dict:
+                   context: str | None = None, original: str | None = None,
+                   max_tool_calls: int | None = None) -> dict:
     """Answer one data question. Returns answer_text, numbers_used, unverified_numbers,
     repair ({draft, flagged_numbers} or None), charts, tool_calls, usage and error.
+    `max_tool_calls`: DATA_AGENT_MAX_TOOL_CALLS by default; the graph passes
+    DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS for a compliance check.
     `context` = results of earlier steps; its numbers count as tool results (they came from
     earlier steps' tools), e.g. the approval limits a doc step found. `original` = the user's own
     request when `question` is a supervisor sub-question (the prompt says to follow it on conflicts)."""
     start = time.perf_counter()
+    max_tool_calls = max_tool_calls or config.DATA_AGENT_MAX_TOOL_CALLS
     # Evidence besides the tool views: earlier-step context and the numbers the user and the
     # supervisor gave (e.g. "lost more than 5%", "above BDT 5,00,000").
     given = {"request": [t for t in (question, original) if t]} | ({"context": context} if context else {})
@@ -320,16 +329,19 @@ def run_data_agent(question: str, history: list[BaseMessage] | None = None,
             {"messages": [*(history or []), HumanMessage(with_context(question, context, original))], "tool_calls_used": 0,
              "model_calls": 0, "results": {}, "seen": given, "charts": [],
              "tool_log": [], "llm_calls": [],
-             "tool_limit": config.DATA_AGENT_MAX_TOOL_CALLS, "repair": None,
-             "error": None},
-            {"recursion_limit": 4 * config.DATA_AGENT_MAX_MODEL_CALLS},
+             "tool_limit": max_tool_calls, "model_limit": max_tool_calls + config.DATA_AGENT_EXTRA_MODEL_CALLS,
+             "repair": None, "error": None},
+            {"recursion_limit": 4 * (max_tool_calls + config.DATA_AGENT_EXTRA_MODEL_CALLS)},
         )
     final = state["messages"][-1]
     answer = final.text if isinstance(final, AIMessage) and not final.tool_calls else ""
     if state["repair"] and (state["error"] or not answer.strip()):
         answer = state["repair"]["draft"]  # the repair turn failed: keep the first answer
-    if not answer.strip():
-        answer = "I could not finish this analysis within the tool-call limit. Please ask a narrower question."
+    error = state["error"]
+    if not answer.strip():   # no answer at all: an error, so the graph replans or reports what is missing
+        answer = NO_ANSWER
+        error = error or ("tool-call limit reached without an answer"
+                          if state["tool_calls_used"] >= state["tool_limit"] else "the model gave no answer")
     numbers = check_numbers(answer, state["seen"])
     return {
         "answer_text": answer.strip(),
@@ -340,5 +352,5 @@ def run_data_agent(question: str, history: list[BaseMessage] | None = None,
         "tool_calls": state["tool_log"],
         "usage": {**llm.usage_summary(state["llm_calls"]),
                   "latency_ms": round((time.perf_counter() - start) * 1000)},
-        "error": state["error"],
+        "error": error,
     }

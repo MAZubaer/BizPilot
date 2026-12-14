@@ -9,7 +9,9 @@ Creates
 All data is fictional. A fixed seed makes every run identical. After writing the
 database the script re-reads it (read-only), computes the ground truth by applying
 the rules in code, and checks every pattern. If anything is missing, or there is an
-unplanned policy violation, it prints why and exits with an error.
+unplanned policy violation, it prints why and exits with an error. Every procurement rule
+that can be checked from purchase_orders (Sections 3.1, 3.3, 3.4 and 4.1) is checked
+separately: only the 5 planted POs may break any of them.
 """
 
 import json
@@ -81,6 +83,7 @@ MANAGER_LIMIT_BDT = 100_000        # Section 3.1: up to BDT 1,00,000 -> Manager
 HEAD_LIMIT_BDT = 500_000           # Section 3.1: up to BDT 5,00,000 -> Head of Division
 QUOTATION_THRESHOLD_BDT = 200_000  # Section 4.1: above BDT 2,00,000 -> three quotations
 MIN_QUOTATIONS = 3
+SPLIT_WINDOW_DAYS = 30             # Section 3.4: same vendor within 30 days = one order
 
 N_PURCHASE_ORDERS = 200
 
@@ -171,6 +174,53 @@ def po_rules_broken(amount_bdt: float, approved_by_role: str, quotations: int) -
     if amount_bdt > QUOTATION_THRESHOLD_BDT and quotations < MIN_QUOTATIONS:
         broken.append("three_quotations")
     return broken
+
+
+def related_orders(rows: list[tuple]) -> list[list[tuple]]:
+    """Section 3.4: chains of orders to the same vendor, each within 30 days of the one before.
+    This is the strictest reading of "related orders within 30 days": every order's +-30-day
+    window and every same-month group lies inside one chain. rows: (id, date, division_id,
+    vendor, amount, role, quotations)."""
+    chains, last = [], None
+    for row in sorted(rows, key=lambda r: (r[3], r[1], r[0])):
+        if last and last[3] == row[3] and \
+                (date.fromisoformat(row[1]) - date.fromisoformat(last[1])).days <= SPLIT_WINDOW_DAYS:
+            chains[-1].append(row)
+        else:
+            chains.append([row])
+        last = row
+    return chains
+
+
+def po_rule_violations(rows: list[tuple]) -> dict[str, set[int]]:
+    """Every rule that can be checked from purchase_orders -> ids of the orders that break it."""
+    own_limit = {"Manager": MANAGER_LIMIT_BDT, "Head of Division": HEAD_LIMIT_BDT, "Director": math.inf}
+    found = {"3.1": set(), "3.3": set(), "3.4": set(), "4.1": set()}
+    for po_id, _date, _div, _vendor, amount, role, quotations in rows:
+        if ROLE_RANK[role] < ROLE_RANK[required_approver(amount)]:
+            found["3.1"].add(po_id)            # approver below the level for the order value
+        if amount > own_limit[role]:
+            found["3.3"].add(po_id)            # approved above the approver's own limit
+        if amount > QUOTATION_THRESHOLD_BDT and quotations < MIN_QUOTATIONS:
+            found["4.1"].add(po_id)            # fewer than three quotations
+    for chain in related_orders(rows):         # related orders below their combined level
+        needed = ROLE_RANK[required_approver(sum(r[4] for r in chain))]
+        if len(chain) > 1:
+            found["3.4"] |= {r[0] for r in chain if ROLE_RANK[r[5]] < needed}
+    return found
+
+
+def apply_no_splitting(rows: list[tuple], planted_ids: set[int]) -> list[tuple]:
+    """Raise the approver of every non-planted order to the level its related orders need
+    together (Section 3.4; a higher approver is allowed by Section 3.3). Draws no random
+    numbers, so dates, amounts, quotations and ids stay exactly the same."""
+    role_for = {}
+    for chain in related_orders(rows):
+        needed = required_approver(sum(r[4] for r in chain))
+        for r in chain:
+            if r[0] not in planted_ids and ROLE_RANK[r[5]] < ROLE_RANK[needed]:
+                role_for[r[0]] = needed
+    return [(*r[:5], role_for.get(r[0], r[5]), r[6]) for r in rows]
 
 
 # --------------------------------------------------------------------------------------
@@ -288,7 +338,7 @@ def generate_purchase_orders(rng: random.Random) -> tuple[list[tuple], set[int],
             p5_ids.add(po_id)
         elif pattern == "P7":
             p7_ids.add(po_id)
-    return rows, p5_ids, p7_ids
+    return apply_no_splitting(rows, p5_ids | p7_ids), p5_ids, p7_ids
 
 
 def write_db(sales: list[tuple], targets: list[tuple], pos: list[tuple]) -> None:
@@ -523,6 +573,23 @@ def check_patterns(gt: dict, p5_ids: set[int], p7_ids: set[int]) -> list[str]:
     return problems
 
 
+def check_po_rules(rows: list[tuple], p5_ids: set[int], p7_ids: set[int]) -> list[str]:
+    """One check per procurement rule, on the rows read back from nobo.db: only the planted POs
+    break any rule. P5 orders already need a Director on their own, so a related-orders (3.4)
+    finding may only be one of them."""
+    found, problems = po_rule_violations(rows), []
+    if found["3.1"] != p5_ids:
+        problems.append(f"3.1 approval limits: violations {sorted(found['3.1'])} != planted P5 {sorted(p5_ids)}")
+    if found["3.3"] != p5_ids:
+        problems.append(f"3.3 own limit: violations {sorted(found['3.3'])} != planted P5 {sorted(p5_ids)}")
+    if not found["3.4"] <= p5_ids:
+        problems.append(f"3.4 no splitting: related orders below their combined level "
+                        f"{sorted(found['3.4'] - p5_ids)} (not planted)")
+    if found["4.1"] != p7_ids:
+        problems.append(f"4.1 three quotations: violations {sorted(found['4.1'])} != planted P7 {sorted(p7_ids)}")
+    return problems
+
+
 # --------------------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------------------
@@ -568,10 +635,12 @@ def main() -> None:
     conn = connect_read_only()
     try:
         gt = compute_ground_truth(conn)
+        po_rows = conn.execute("SELECT id, order_date, division_id, vendor, amount_bdt, approved_by_role, "
+                               "quotations_received FROM purchase_orders").fetchall()
     finally:
         conn.close()
 
-    problems = check_patterns(gt, p5_ids, p7_ids)
+    problems = check_patterns(gt, p5_ids, p7_ids) + check_po_rules(po_rows, p5_ids, p7_ids)
     if problems:
         config.GROUND_TRUTH_PATH.unlink(missing_ok=True)  # never leave a stale ground truth
         print("PATTERN CHECK FAILED. nobo.db was written but is NOT valid:", file=sys.stderr)

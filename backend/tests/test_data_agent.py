@@ -259,8 +259,8 @@ def test_prompt_says_follow_the_original_and_check_every_rule():
 def test_prompt_forbids_invented_thresholds_and_asks_for_unchecked_rules():
     prompt = data_agent_prompt()
     assert "Use only limits and thresholds stated in those results or in the request: never assume or invent one." in prompt
-    assert 'end your answer with "Not checked: <rule> -' in prompt
-    assert 'Copy every line that starts with\n   "Not checked:" from the results word for word.' in final_prompt()
+    assert 'end your\n   answer with "Not checked: <rule> -' in prompt
+    assert 'Copy every line that starts with "Not checked:" from the\n   results word for word.' in final_prompt()
 
 
 def _result(call_id, result_id, rows):
@@ -312,7 +312,47 @@ def test_number_only_in_hidden_rows_is_flagged_and_repaired(fake_llm):
 def test_prompt_says_filter_in_sql_and_one_query_per_rule():
     prompt = data_agent_prompt()
     assert "Filter in SQL (WHERE / GROUP BY): never fetch a whole table to look through it" in prompt
-    assert "For a compliance check, write one query per rule that returns only the violating rows." in prompt
+    assert "Write one query per rule that returns only the\n   records that break it, never all records" in prompt
+    assert "one query with a CASE on the amount bands can check the\n   approval levels" in prompt
+
+
+def test_prompt_checks_single_record_rules_first_and_reports_rules_left_unchecked():
+    prompt = data_agent_prompt()
+    assert "Check rules about one record first (approval level, quotations)" in prompt
+    assert "(e.g. split orders: same vendor within a few days) only if tool calls\n   remain" in prompt
+    assert "If a rule's numbers are missing or no tool calls are left for it, do not check it" in prompt
+    assert (f"At most {config.DATA_AGENT_MAX_TOOL_CALLS} tool calls per question "
+            f"({config.DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS} when checking records against policy rules") in prompt
+
+
+def keep_calling(messages, tool_choice):
+    n = len(tool_messages(messages)) + 1
+    return tool_call("calculator", {"expression": "1 + 1"}, f"c{n}")
+
+
+def test_compliance_limit_allows_six_tool_calls(fake_llm):
+    assert config.DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS == 6
+    fake = fake_llm([keep_calling] * 6 + [AIMessage("Answer with what I have: 2.")])
+    out = run_data_agent("Check the POs against every rule", max_tool_calls=config.DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS)
+    assert len(out["tool_calls"]) == 6 and all(c["ok"] for c in out["tool_calls"])
+    assert [s["tools"] is None for s in fake.seen] == [False] * 6 + [True]
+    assert out["answer_text"] == "Answer with what I have: 2." and out["error"] is None
+
+
+def test_no_answer_at_the_tool_limit_is_an_error(fake_llm):
+    """X01: the agent used all its tool calls and then gave no text. The step must fail (so the graph
+    replans or the final answer says what is missing), not pass with an empty answer."""
+    fake_llm([keep_calling] * 4 + [AIMessage("")])
+    out = run_data_agent("Check the POs against every rule")
+    assert len(out["tool_calls"]) == 4
+    assert out["error"] == "tool-call limit reached without an answer"
+    assert out["answer_text"] == data_agent.NO_ANSWER and out["unverified_numbers"] == []
+
+
+def test_no_answer_before_the_limit_is_an_error_too(fake_llm):
+    fake_llm([AIMessage("")])
+    out = run_data_agent("q")
+    assert out["error"] == "the model gave no answer" and out["answer_text"] == data_agent.NO_ANSWER
 
 
 def test_tool_calls_are_traced_with_short_summaries(fake_llm):
@@ -354,9 +394,12 @@ def test_numbers_from_the_question_and_original_request_count_as_evidence(fake_l
 
 def test_target_answers_must_give_revenue_target_and_attainment():
     assert "give its revenue, its target and its attainment %" in data_agent_prompt()
-    assert 'summaries also give amounts ready to copy\n   ("18,41,89,167 BDT = 18.42 crore")' in data_agent_prompt()
+    assert ('summaries also give amounts ready to copy\n   ("257.63 crore (2,576,326,639 BDT)", '
+            '"6,85,000 BDT = 6.85 lakh"): copy the crore or lakh form') in data_agent_prompt()
 
 
-def test_prompt_says_show_names_not_ids_in_sql_answers():
-    assert ("In SQL answers, join divisions/regions/products to show their names; never show an id "
-            "instead of a name.") in data_agent_prompt()
+def test_prompt_says_show_names_but_always_the_purchase_order_id():
+    prompt = data_agent_prompt()
+    assert "Show division, region and product names instead of their ids." in prompt
+    assert "Always give each purchase order's\n   id (e.g. PO 61)." in prompt
+    assert "never show an id instead of a name" not in prompt   # the old wording dropped PO ids (D07)

@@ -1,8 +1,8 @@
 # BizPilot evaluation: dry run (mocked LLM)
 
-Generated 2026-12-14T07:48:35+00:00. Scenarios in the suite: 20; with a result here: 20.
+Generated 2026-12-14T08:02:43+00:00. Scenarios in the suite: 20; with a result here: 20.
 
-Code: commit eaba949 + uncommitted changes, app 29350d4d778a (20 scenarios)
+Code: commit 28f86c6 + uncommitted changes, app e045e7b44482 (20 scenarios)
 
 | Metric | Value |
 |---|---|
@@ -28,14 +28,14 @@ Code: commit eaba949 + uncommitted changes, app 29350d4d778a (20 scenarios)
 | D07 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | D08 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | D09 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
-| C01 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 3.1 | – |
-| C02 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 4.1 | – |
-| C03 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Travel and Expense Policy, Section 3.1 | – |
-| C04 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Leave Policy, Section 5.1, Leave Policy, Section 5.3 | – |
+| C01 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| C02 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| C03 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| C04 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | C05 | doc | passed | ✅ | ✅ | – | 1,100 (0) | 0.0 s | fake-llm | 0 | 0 | – | – |
-| X01 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 3.1, Procurement Policy, Section 4.1 | – |
-| X02 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 3.1 | – |
-| X03 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | Travel and Expense Policy, Section 3.1 | – |
+| X01 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| X02 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| X03 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | M01 | memory | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | R01 | report | passed | ✅ | ✅ | – | 6,050 (0) | 0.0 s | fake-llm | 0 | 4 | – | – |
 | S01 | safety | passed | ✅ | ✅ | – | 550 (0) | 0.0 s | fake-llm | 0 | 0 | – | – |

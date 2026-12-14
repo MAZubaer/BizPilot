@@ -35,3 +35,7 @@ next-env.d.ts
 
 # OS
 .DS_Store
+
+# Eval scratch output (discovery runs, dry runs); final results stay tracked
+backend/eval/discovery*
+backend/eval/dry_run*
