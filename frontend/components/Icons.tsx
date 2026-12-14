@@ -46,15 +46,7 @@ export const AlertIcon = (p: Props) => (
     <path d="M12 10v5M12 18h.01" />
   </Svg>
 );
-export const ChevronIcon = (p: Props) => <Svg {...p}><path d="M9 6l6 6-6 6" /></Svg>;
 export const RetryIcon = (p: Props) => <Svg {...p}><path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4" /></Svg>;
-export const TableIcon = (p: Props) => (
-  <Svg {...p}>
-    <rect x="3" y="5" width="18" height="14" rx="2" />
-    <path d="M3 10h18M9 10v9" />
-  </Svg>
-);
-
 export const SearchIcon = (p: Props) => (
   <Svg {...p}>
     <circle cx="11" cy="11" r="6.5" />
@@ -63,7 +55,6 @@ export const SearchIcon = (p: Props) => (
 );
 export const PlayIcon = (p: Props) => <Svg {...p}><path d="M7 5l12 7-12 7V5z" fill="currentColor" /></Svg>;
 export const StopIcon = (p: Props) => <Svg {...p}><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" /></Svg>;
-export const DownloadIcon =(p: Props) => <Svg {...p}><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Svg>;
 
 /** BizPilot's own mark: a hexagon with a hub and three spokes (an original design, not a company logo).
  *  `spin` turns it slowly around its vertical axis (3D, off under reduced motion). */

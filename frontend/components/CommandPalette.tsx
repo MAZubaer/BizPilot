@@ -47,7 +47,11 @@ export default function CommandPalette({ open, onClose, samples, pastQuestions, 
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      // showModal() focuses cmdk's wrapper (tabindex -1); put the caret in the search box instead.
+      dialog.querySelector<HTMLInputElement>("[cmdk-input]")?.focus();
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
 
@@ -79,21 +83,21 @@ export default function CommandPalette({ open, onClose, samples, pastQuestions, 
           filter={filter}
           className="anim-pop mx-auto w-[min(640px,calc(100%-32px))] overflow-hidden rounded-panel border border-cyan-border bg-panel shadow-pop"
         >
-          <div className="flex items-center gap-2.5 border-b border-border px-4 py-3.5">
+          <div className="flex items-center gap-2.5 border-b border-border px-4 py-1 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-cyan">
             <SearchIcon className="h-4 w-4 shrink-0 text-cyan" />
             <Command.Input
               value={search}
               onValueChange={setSearch}
               placeholder="Search questions and actions, or type a question…"
-              className="min-w-0 flex-1 bg-transparent text-[15px] text-text outline-none placeholder:text-muted"
+              className="h-11 min-w-0 flex-1 bg-transparent text-[15px] text-text outline-none placeholder:text-muted"
               maxLength={1000}
             />
             <button
               type="button"
               onClick={close}
-              className="rounded-md border border-border-strong px-2 py-0.5 font-mono text-[11px] text-muted"
+              className="rounded-md border border-border-strong px-2 py-0.5 font-mono text-[11px] text-muted pointer-coarse:min-h-11 pointer-coarse:min-w-11"
             >
-              Esc
+              Esc<span className="sr-only"> (close)</span>
             </button>
           </div>
 

@@ -156,9 +156,9 @@
   --depth-node: 0 8px 16px rgba(14, 21, 32, 0.12);
   --depth-node-active: 0 0 0 1px var(--cyan), 0 0 20px rgba(10, 110, 133, 0.35), 0 14px 20px rgba(14, 21, 32, 0.16);
 
-  --col-front: #8fcbd9;
-  --col-top: #c2e5ee;
-  --col-side: #5fa9bc;
+  --col-front: #4f9db2;      /* 3.1:1 on white: idle columns stay visible (WCAG 1.4.11) */
+  --col-top: #8fcbd9;
+  --col-side: #357f93;
   --col-front-on: #0a6e85;
   --col-top-on: #4fb3c9;
   --col-side-on: #064d5e;

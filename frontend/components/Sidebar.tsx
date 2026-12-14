@@ -55,7 +55,7 @@ export default function Sidebar(props: Props) {
                     onClick={() => onOpenChat(chat.id)}
                     aria-current={current ? "page" : undefined}
                     title={chat.title}
-                    className={`lift w-full truncate rounded-lg border px-2.5 py-2 text-left text-[13px] ${
+                    className={`lift w-full truncate rounded-lg border px-2.5 py-2 text-left text-[13px] pointer-coarse:min-h-11 ${
                       current ? "border-border bg-raised text-text" : "border-transparent text-text-2"
                     }`}
                   >

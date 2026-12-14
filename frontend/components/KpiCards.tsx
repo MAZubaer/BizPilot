@@ -2,7 +2,8 @@
 
 // The four KPI cards on the home screen (data: GET /api/kpis). Numbers count up once, bars fill,
 // cards tilt toward the pointer, and clicking a card asks the agents its question.
-// Each card is a button whose aria-label holds the final numbers (the count-up is aria-hidden).
+// Each card is a button named by its visible text (so speech input works), with the final numbers
+// for screen readers (the count-up itself is aria-hidden) and a short "Ask …" hint at the end.
 
 import { formatCrore, monthLabel, signedPct } from "@/lib/format";
 import { useCountUp, useTilt } from "@/lib/motion";
@@ -17,13 +18,16 @@ export const KPI_QUESTIONS = {
 
 type CardProps = {
   index: number;
-  label: string; // accessible name: the card's full content as one sentence
+  ask: string; // screen-reader hint after the card's text: what a click does
   tone?: "default" | "warn";
   onAsk: () => void;
   children: React.ReactNode;
 };
 
-function Card({ index, label, tone = "default", onAsk, children }: CardProps) {
+/** Text for screen readers only (punctuation between the card's parts, the "Ask" hint). */
+const Sr = ({ children }: { children: React.ReactNode }) => <span className="sr-only">{children}</span>;
+
+function Card({ index, ask, tone = "default", onAsk, children }: CardProps) {
   const ref = useTilt<HTMLButtonElement>();
   const warn = tone === "warn";
   return (
@@ -31,31 +35,33 @@ function Card({ index, label, tone = "default", onAsk, children }: CardProps) {
       ref={ref}
       type="button"
       onClick={onAsk}
-      aria-label={label}
       className={`tilt anim-rise flex min-h-[188px] flex-col gap-2.5 overflow-hidden rounded-card border p-[18px] text-left ${
         warn ? "border-orange-border bg-orange-bg" : "border-border bg-panel"
       }`}
       style={{ "--i": index + 1 } as React.CSSProperties}
     >
-      <span aria-hidden className="contents">{children}</span>
+      {children}
+      <Sr>{` ${ask}`}</Sr>
     </button>
   );
 }
 
-/** A big number that counts up; the final text reserves the width (no layout shift). */
+/** A big number that counts up; the final text reserves the width (no layout shift) and is what
+ *  screen readers get (the counting copy is hidden from them). */
 function BigNumber({ value, format, className = "" }: { value: number; format: (n: number) => string; className?: string }) {
   const ref = useCountUp<HTMLSpanElement>(value, format);
   return (
     <span className={`inline-grid font-display text-[32px] font-semibold leading-tight tabular-nums ${className}`}>
-      <span className="invisible col-start-1 row-start-1">{format(value)}</span>
-      <span ref={ref} className="col-start-1 row-start-1">{format(value)}</span>
+      <span aria-hidden className="invisible col-start-1 row-start-1">{format(value)}</span>
+      <span aria-hidden ref={ref} className="col-start-1 row-start-1">{format(value)}</span>
+      <Sr>{format(value)}</Sr>
     </span>
   );
 }
 
 function Bar({ percent, color, glow }: { percent: number; color: string; glow: string }) {
   return (
-    <span className="anim-fill block h-1.5 rounded-full" style={{ width: `${Math.min(100, percent)}%`, background: color, boxShadow: `0 0 10px ${glow}` }} />
+    <span aria-hidden className="anim-fill block h-1.5 rounded-full" style={{ width: `${Math.min(100, percent)}%`, background: color, boxShadow: `0 0 10px ${glow}` }} />
   );
 }
 
@@ -78,13 +84,14 @@ export default function KpiCards({ kpis, onAsk }: { kpis: Kpis; onAsk: (question
       <Card
         index={0}
         onAsk={() => onAsk(KPI_QUESTIONS.revenue(period.replace(" – ", "–"), previous.label))}
-        label={`Revenue ${period}: ${formatCrore(current.crore)} crore. ${previous.label} full year: ${formatCrore(previous.crore)} crore. Ask how they compare.`}
+        ask="Ask how they compare."
       >
-        <span className="text-xs text-muted">Revenue, {period}</span>
+        <span className="text-xs text-muted">Revenue, {period}<Sr>:</Sr></span>
         <span>
           <BigNumber value={current.crore} format={whole} /> <span className="text-base text-muted">crore</span>
+          <Sr>.</Sr>
         </span>
-        <span className="flex flex-col gap-1.5 font-mono text-[11px] text-muted">
+        <span aria-hidden className="flex flex-col gap-1.5 font-mono text-[11px] text-muted">
           <span className="flex items-center gap-2">
             <span className="w-8">{previous.label}</span>
             <span className="h-1.5 flex-1 rounded-full bg-border-strong" />
@@ -96,7 +103,7 @@ export default function KpiCards({ kpis, onAsk }: { kpis: Kpis; onAsk: (question
             </span>
           </span>
         </span>
-        <span className="mt-auto text-xs text-muted">{previous.label} full year: {whole(previous.crore)} crore</span>
+        <span className="mt-auto text-xs text-muted">{previous.label} full year: {whole(previous.crore)} crore<Sr>.</Sr></span>
       </Card>
 
       {worst ? (
@@ -104,11 +111,14 @@ export default function KpiCards({ kpis, onAsk }: { kpis: Kpis; onAsk: (question
           index={1}
           tone="warn"
           onAsk={() => onAsk(KPI_QUESTIONS.target)}
-          label={`Target missed in ${misses.quarter.replace("-", " ")}: ${worst.region}, ${worst.division} reached ${worst.attainment_pct}% of target, ${formatCrore(worst.shortfall.crore)} crore short${misses.missed.length > 1 ? `, and ${misses.missed.length - 1} more pairs` : ""}. Ask which region missed its target.`}
+          ask="Ask which region missed its target."
         >
-          <span className="text-xs text-amber-text">Target missed · {misses.quarter.replace("-", " ")}</span>
-          <BigNumber value={worst.attainment_pct} format={(n) => `${n.toFixed(2)}%`} />
-          <span className="relative block h-2 rounded-full bg-[color-mix(in_srgb,var(--orange)_18%,transparent)]">
+          <span className="text-xs text-amber-text">Target missed · {misses.quarter.replace("-", " ")}<Sr>:</Sr></span>
+          <span>
+            <BigNumber value={worst.attainment_pct} format={(n) => `${n.toFixed(2)}%`} />
+            <Sr> of target.</Sr>
+          </span>
+          <span aria-hidden className="relative block h-2 rounded-full bg-[color-mix(in_srgb,var(--orange)_18%,transparent)]">
             <span className="absolute inset-y-0 left-0 block" style={{ width: `${Math.min(100, worst.attainment_pct)}%` }}>
               <span className="anim-fill block h-2 rounded-full bg-orange shadow-[0_0_10px_var(--orange-glow)]" />
             </span>
@@ -117,11 +127,12 @@ export default function KpiCards({ kpis, onAsk }: { kpis: Kpis; onAsk: (question
           <span className="mt-auto text-xs text-orange-text">
             {worst.region} · {worst.division}, {formatCrore(worst.shortfall.crore)} crore short
             {misses.missed.length > 1 && ` (+${misses.missed.length - 1} more)`}
+            <Sr>.</Sr>
           </span>
         </Card>
       ) : (
-        <Card index={1} onAsk={() => onAsk(KPI_QUESTIONS.target)} label={`All ${misses.pairs} division and region pairs met their ${misses.quarter} target.`}>
-          <span className="text-xs text-muted">Targets · {misses.quarter.replace("-", " ")}</span>
+        <Card index={1} onAsk={() => onAsk(KPI_QUESTIONS.target)} ask="Ask about the targets.">
+          <span className="text-xs text-muted">Targets · {misses.quarter.replace("-", " ")}<Sr>:</Sr></span>
           <span className="font-display text-[32px] font-semibold">All met</span>
           <span className="mt-auto text-xs text-muted">{misses.pairs} division × region pairs</span>
         </Card>
@@ -130,30 +141,32 @@ export default function KpiCards({ kpis, onAsk }: { kpis: Kpis; onAsk: (question
       <Card
         index={2}
         onAsk={() => onAsk(KPI_QUESTIONS.growth(growth.division))}
-        label={`Fastest growth: ${growth.division}, ${signedPct(growth.monthly_growth_pct)} per month, ${growthPeriod}. ${falling.product} falling: ${signedPct(falling.change_pct)} from ${fallPeriod}. Ask how fast ${growth.division} is growing.`}
+        ask={`Ask how fast ${growth.division} is growing.`}
       >
-        <span className="text-xs text-muted">Fastest growth</span>
+        <span className="text-xs text-muted">Fastest growth<Sr>:</Sr></span>
         <span>
           <BigNumber value={growth.monthly_growth_pct} format={(n) => signedPct(n)} className="text-cyan" />{" "}
           <span className="text-base text-muted">/ month</span>
+          <Sr>,</Sr>
         </span>
-        <span className="text-xs text-text-2">{growth.division}, {growthPeriod}</span>
+        <span className="text-xs text-text-2">{growth.division}, {growthPeriod}<Sr>.</Sr></span>
         <span className="mt-auto text-xs text-orange-text">
-          {falling.product} falling: {signedPct(falling.change_pct)} ({fallPeriod})
+          {falling.product} falling: {signedPct(falling.change_pct)} ({fallPeriod})<Sr>.</Sr>
         </span>
       </Card>
 
       <Card
         index={3}
         onAsk={() => onAsk(KPI_QUESTIONS.policy)}
-        label={`Policy breaches found: ${breaches.count} purchase orders, ${approval} approval level and ${quotes} quotations. Ask which orders broke the policy.`}
+        ask="Ask which orders broke the policy."
       >
-        <span className="text-xs text-muted">Policy breaches found</span>
+        <span className="text-xs text-muted">Policy breaches found<Sr>:</Sr></span>
         <span>
           <BigNumber value={breaches.count} format={(n) => String(Math.round(n))} />{" "}
           <span className="text-base text-muted">purchase orders</span>
+          <Sr>.</Sr>
         </span>
-        <span className="flex flex-wrap gap-1.5">
+        <span aria-hidden className="flex flex-wrap gap-1.5">
           {breaches.rules.flatMap((r) =>
             r.ids.map((id) => (
               <span
@@ -169,7 +182,7 @@ export default function KpiCards({ kpis, onAsk }: { kpis: Kpis; onAsk: (question
           )}
         </span>
         <span className="mt-auto text-xs text-muted">
-          {approval} approval level · {quotes} quotations
+          {approval} approval level · {quotes} quotations<Sr>.</Sr>
         </span>
       </Card>
     </div>

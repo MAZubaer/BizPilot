@@ -52,6 +52,7 @@ export default function Bar3D({ items, valueText, detailText, height = 190, labe
               onPointerEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
               aria-label={detailText(item, share(item.value))}
+              data-mark // a chart mark: may be small; the Table view has the same values
               className="group relative shrink-0 rounded-none outline-offset-[6px] transition-transform duration-300 ease-out"
               style={{ width: columnWidth, height: h, transform: on ? "translateY(-8px)" : undefined }}
             >

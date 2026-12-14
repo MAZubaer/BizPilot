@@ -10,6 +10,7 @@ import { getKpis, getSamples } from "@/lib/api";
 import { columnsOf } from "@/lib/chartData";
 import { downloadCsv } from "@/lib/exportChart";
 import { listRecent, loadMessages } from "@/lib/storage";
+import { prefersStill } from "@/lib/motion";
 import { getTheme, toggleTheme } from "@/lib/theme";
 import type { Kpis } from "@/lib/types";
 import { useChat } from "@/lib/useChat";
@@ -22,6 +23,7 @@ import Sidebar from "./Sidebar";
 import TracePanel from "./TracePanel";
 
 const WIDE = "(min-width: 1280px)"; // the trace panel is a column from Tailwind's xl breakpoint
+const SIDEBAR = "(min-width: 1024px)"; // the sidebar is a column from lg
 
 /** Every question asked in this browser's recent chats (for the palette's fuzzy search). */
 function pastQuestions(): string[] {
@@ -73,6 +75,21 @@ export default function BizPilotApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // A drawer whose content is now shown inline (the window got wider) closes itself.
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const wide = matchMedia(WIDE);
+    const sidebar = matchMedia(SIDEBAR);
+    const onWide = () => wide.matches && setTraceOpen(false);
+    const onSidebar = () => sidebar.matches && setMenuOpen(false);
+    wide.addEventListener("change", onWide);
+    sidebar.addEventListener("change", onSidebar);
+    return () => {
+      wide.removeEventListener("change", onWide);
+      sidebar.removeEventListener("change", onSidebar);
+    };
+  }, []);
+
   const openPalette = () => setPalette({ open: true, past: pastQuestions() });
 
   function ask(question: string) {
@@ -107,7 +124,7 @@ export default function BizPilotApp() {
       label: `Open pending report: ${pendingReport.title}`,
       run: () => {
         const card = document.getElementById(`report-${pendingReport.report_id}`);
-        card?.scrollIntoView({ behavior: "smooth", block: "center" });
+        card?.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "center" });
         card?.focus({ preventScroll: true });
       },
     });
@@ -141,6 +158,12 @@ export default function BizPilotApp() {
 
   return (
     <div className="flex h-dvh flex-col">
+      <a
+        href="#main"
+        className="sr-only z-50 rounded-btn bg-cyan px-4 py-3 font-semibold text-on-cyan focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+      >
+        Skip to content
+      </a>
       <AppHeader
         chatTitle={inChat ? chatTitle : undefined}
         onOpenMenu={() => setMenuOpen(true)}
@@ -150,7 +173,7 @@ export default function BizPilotApp() {
 
       <div className="flex min-h-0 flex-1">
         <aside className="hidden w-[272px] shrink-0 border-r border-border bg-panel-2 lg:block">{sidebar}</aside>
-        <main className="flex min-w-0 flex-1 flex-col">
+        <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
           {inChat ? (
             <ChatWindow
               messages={chat.messages}

@@ -4,6 +4,7 @@
 // tokens), the active one highlighted. "N rows" opens every LLM attempt and tool call of the
 // group with its badges (failed, fallback, retry, skipped) and errors.
 
+import { useId } from "react";
 import { NODE_NAMES, groupInfo, groupsOf, shortModel, type NodeId } from "@/lib/graph";
 import { formatMs, formatNumber } from "@/lib/format";
 import { agentName, badgesFor, type Badge } from "@/lib/trace";
@@ -71,13 +72,14 @@ function Rows({ rows, badges }: { rows: TraceRow[]; badges: Badge[][] }) {
 }
 
 export default function TraceGroups({ rows, active }: { rows: TraceRow[]; active: NodeId | null }) {
+  const titleId = useId(); // the panel can be on screen twice (column and drawer)
   const badges = badgesFor(rows);
   const groups = groupsOf(rows);
   const activeIndex = active ? groups.findLastIndex((g) => g.node === active) : -1;
 
   return (
-    <section aria-labelledby="trace-title" className="flex flex-col gap-2">
-      <h3 id="trace-title" className="font-sans text-[11px] font-semibold uppercase tracking-[1.2px] text-dim">
+    <section aria-labelledby={titleId} className="flex flex-col gap-2">
+      <h3 id={titleId} className="font-sans text-[11px] font-semibold uppercase tracking-[1.2px] text-dim">
         Trace
       </h3>
       {groups.length === 0 && <p className="text-xs text-muted">No steps yet.</p>}
@@ -110,7 +112,7 @@ export default function TraceGroups({ rows, active }: { rows: TraceRow[]; active
                 </p>
               )}
               <details className="mt-1">
-                <summary className="cursor-pointer font-mono text-[11px] text-muted hover:text-text">
+                <summary className="cursor-pointer font-mono text-[11px] text-muted hover:text-text pointer-coarse:py-3.5">
                   {g.rows.length} {g.rows.length === 1 ? "row" : "rows"}
                 </summary>
                 <Rows rows={g.rows} badges={own} />

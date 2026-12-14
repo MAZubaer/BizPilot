@@ -50,14 +50,17 @@ describe("format helpers", () => {
 });
 
 describe("KpiCards", () => {
-  it("shows the ground-truth numbers in each card's accessible name", () => {
+  it("names each card by its visible text, with the final numbers and what a click does", () => {
     render(<KpiCards kpis={kpis} onAsk={() => {}} />);
-    const names = screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"));
-    expect(names[0]).toContain("Revenue Jan – Nov 2026: 1,024.13 crore. 2025 full year: 1,044.66 crore.");
-    expect(names[1]).toContain("Khulna, Building Materials reached 82.01% of target, 4.04 crore short");
-    expect(names[2]).toContain("Consumer Goods, +1.49% per month");
-    expect(names[2]).toContain("Tiles falling: −12.17%");
-    expect(names[3]).toContain("5 purchase orders, 3 approval level and 2 quotations");
+    const names = [
+      "Revenue, Jan – Nov 2026: 1,024 crore. 2025 full year: 1,045 crore. Ask how they compare.",
+      "Target missed · 2026 Q3: 82.01% of target. Khulna · Building Materials, 4.04 crore short. Ask which region missed its target.",
+      "Fastest growth: +1.49% / month, Consumer Goods, Jan 2025 → Nov 2026. Tiles falling: −12.17% (Jun → Nov 2026). Ask how fast Consumer Goods is growing.",
+      "Policy breaches found: 5 purchase orders. 3 approval level · 2 quotations. Ask which orders broke the policy.",
+    ];
+    // jsdom joins inline parts without spaces (a browser spaces them), so compare without whitespace.
+    const squash = (t: string) => t.replace(/\s+/g, "");
+    for (const name of names) expect(screen.getByRole("button", { name: (n) => squash(n) === squash(name) })).toBeTruthy();
   });
 
   it("asks the card's question when clicked", async () => {

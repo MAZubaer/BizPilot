@@ -35,6 +35,7 @@ export default function ChatWindow({ messages, busy, status, tracedId, onSend, o
   }
 
   const pending = messages.some((m) => m.approval?.state === "pending");
+  const title = messages.find((m) => m.role === "user")?.text ?? "Conversation";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -46,6 +47,7 @@ export default function ChatWindow({ messages, busy, status, tracedId, onSend, o
         }}
         className="min-h-0 flex-1 overflow-y-auto"
       >
+        <h1 className="sr-only">{`Chat: ${title}`}</h1>
         <div role="log" aria-label="Conversation" aria-live="off" className="mx-auto flex w-full max-w-[980px] flex-col gap-5 px-4 py-7 sm:px-8">
           {messages.map((m) => (
             <MessageBubble

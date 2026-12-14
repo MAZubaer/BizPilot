@@ -1,31 +1,8 @@
 @import "tailwindcss";
 @import "./tokens.css";
 
-/* Dark is the default theme; data-theme="light" on <html> (set before paint by layout.tsx) switches. */
-@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
-@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
-
-/* Older token names used by components that are not restyled yet: aliases of the new palette.
-   Each stage moves components to the new names; remove these when nothing uses them. */
-:root {
-  --surface: var(--panel);
-  --surface-2: var(--raised);
-  --fg: var(--text);
-  --accent: var(--cyan);
-  --on-accent: var(--on-cyan);
-  --accent-text: var(--cyan);
-  --accent-soft: var(--cyan-bg);
-  --focus: var(--cyan);
-  --warn-bg: var(--amber-bg);
-  --warn-fg: var(--amber-text);
-  --warn-border: var(--amber-border);
-  --danger-bg: var(--orange-bg);
-  --danger-fg: var(--orange-text);
-  --danger-border: var(--orange-border);
-  --ok-bg: var(--cyan-bg);
-  --ok-fg: var(--cyan-text);
-  --ok-border: var(--cyan-border);
-}
+/* Dark is the default theme; data-theme="light" on <html> (set before paint by layout.tsx) switches
+   it. Every colour comes from app/tokens.css. */
 
 /* Tailwind names for the tokens (bg-panel, text-muted, border-cyan-border, rounded-card, shadow-lift...).
    Spacing stays Tailwind's 4 px scale (p-1 = 4px, p-4 = 16px). */
@@ -62,23 +39,6 @@
   --color-orange-border: var(--orange-border);
   --color-orange-text: var(--orange-text);
 
-  /* legacy names (see the aliases above) */
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-fg: var(--fg);
-  --color-accent: var(--accent);
-  --color-on-accent: var(--on-accent);
-  --color-accent-text: var(--accent-text);
-  --color-accent-soft: var(--accent-soft);
-  --color-warn-bg: var(--warn-bg);
-  --color-warn-fg: var(--warn-fg);
-  --color-warn-border: var(--warn-border);
-  --color-danger-bg: var(--danger-bg);
-  --color-danger-fg: var(--danger-fg);
-  --color-danger-border: var(--danger-border);
-  --color-ok-bg: var(--ok-bg);
-  --color-ok-fg: var(--ok-fg);
-  --color-ok-border: var(--ok-border);
 
   /* next/font sets --font-inter, --font-space-grotesk and --font-jetbrains-mono (layout.tsx) */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;

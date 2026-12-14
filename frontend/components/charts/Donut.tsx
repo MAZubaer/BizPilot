@@ -94,15 +94,18 @@ export default function Donut({ shape }: { shape: Shape }) {
               onPointerLeave={() => setActive(null)}
               onFocus={() => setActive(i)}
               onBlur={() => setActive(null)}
-              aria-label={`${a.label}: ${formatValue(key, a.value)}, ${a.pct.toFixed(1)}% of the total`}
-              className={`flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors ${
+              className={`flex min-h-9 w-full items-center pointer-coarse:min-h-11 gap-2.5 rounded-lg px-2 text-left text-[13px] transition-colors ${
                 i === active ? "bg-row-hover" : ""
               }`}
             >
               <span aria-hidden className="h-3 w-3 shrink-0 rounded-sm" style={{ background: a.color }} />
+              {/* Named by its visible text; screen readers also hear the exact value. */}
               <span className="min-w-0 flex-1 truncate text-text-2">{a.label}</span>
+              <span className="sr-only">: </span>
               <span className="num shrink-0 text-text">{formatValue(key, a.value, true)}</span>
+              <span className="sr-only">{` (${formatValue(key, a.value)}), `}</span>
               <span className="num w-12 shrink-0 text-right text-muted">{a.pct.toFixed(1)}%</span>
+              <span className="sr-only"> of the total</span>
             </button>
           </li>
         ))}

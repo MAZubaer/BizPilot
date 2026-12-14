@@ -12,7 +12,7 @@ export default function ThemeToggle() {
       type="button"
       onClick={toggleTheme}
       aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-      className="lift flex h-11 w-11 items-center justify-center rounded-btn border border-border bg-panel text-text"
+      className="lift flex h-11 w-11 shrink-0 items-center justify-center rounded-btn border border-border bg-panel text-text"
     >
       {theme === "dark" ? <SunIcon /> : <MoonIcon />}
     </button>

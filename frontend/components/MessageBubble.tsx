@@ -69,7 +69,7 @@ export default function MessageBubble({ message, busy, selected, onDecide, onRet
               type="button"
               disabled={busy}
               onClick={() => onRetry(message.retry!)}
-              className="lift inline-flex min-h-9 items-center gap-1 rounded-btn border border-orange-border bg-panel px-3 text-xs font-semibold text-orange-text disabled:opacity-50"
+              className="lift inline-flex min-h-9 items-center gap-1 pointer-coarse:min-h-11 rounded-btn border border-orange-border bg-panel px-3 text-xs font-semibold text-orange-text disabled:opacity-50"
             >
               <RetryIcon className="h-3.5 w-3.5" />
               Try again
@@ -97,7 +97,7 @@ export default function MessageBubble({ message, busy, selected, onDecide, onRet
             type="button"
             onClick={() => onShowTrace(message.id)}
             aria-pressed={selected}
-            className={`inline-flex min-h-8 items-center text-cyan-text hover:underline ${selected ? "font-semibold underline" : ""}`}
+            className={`inline-flex min-h-8 items-center text-cyan-text hover:underline pointer-coarse:min-h-11 pointer-coarse:px-2 ${selected ? "font-semibold underline" : ""}`}
           >
             View trace
           </button>

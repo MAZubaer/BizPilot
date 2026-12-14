@@ -1,4 +1,5 @@
-// Screenshots of the running app at 1440 and 390 px, dark and light, plus layout checks.
+// Screenshots of the running app at 1440, 1024, 768 and 390 px, dark and light, plus layout checks.
+// 768 and 390 are emulated as touch devices (tablet, phone) and also check tap targets (44 px).
 // Shots: the home screen, a conversation (mocked chat from tests/fixtures/conversation.json with
 // a 3D bar chart, a line chart, a donut, a table answer and a pending approval card, loaded the
 // way a reload restores a saved chat), the command palette, and the agent graph of the table
@@ -20,14 +21,16 @@ import { chromium } from "playwright";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const OUT = new URL("../screenshots/", import.meta.url);
-const WIDTHS = [1440, 390];
+const WIDTHS = [1440, 1024, 768, 390];
+const HEIGHTS = { 1440: 900, 1024: 768, 768: 1024, 390: 844 };
 const THEMES = ["dark", "light"];
 const CHAT = JSON.parse(await readFile(new URL("../tests/fixtures/conversation.json", import.meta.url), "utf8"));
 const TRACED = CHAT.messages.find((m) => m.id === "a4"); // the table answer: doc → data, data agent falls back
 const STAGE_MS = 1200; // lib/useReplay.ts
 
-/** Runs in the page: elements sticking out to the right, and text boxes that overlap (inside `root`). */
-function layoutProblems(root) {
+/** Runs in the page: elements sticking out to the right, text boxes that overlap (inside `root`) and,
+ *  on touch screens, controls smaller than 44 x 44 px (chart marks excepted: the Table view has them). */
+function layoutProblems([root, touch]) {
   const width = document.documentElement.clientWidth;
   const problems = [];
   if (document.documentElement.scrollWidth > width) problems.push(`page scrolls sideways (${document.documentElement.scrollWidth} > ${width})`);
@@ -67,17 +70,28 @@ function layoutProblems(root) {
       if (w > 2 && h > 2) problems.push(`text overlaps: ${name(a)} / ${name(b)}`);
     }
   }
+  if (touch) {
+    const controls = document.querySelectorAll(
+      `${root} :is(button, a[href], summary, input, textarea, select, [role=option], [tabindex]:not([tabindex="-1"]))`,
+    );
+    for (const el of controls) {
+      if (!visible(el) || el.closest("[data-mark], .md, .sr-only")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 43.5 || r.height < 43.5) problems.push(`tap target ${Math.round(r.width)}x${Math.round(r.height)}: ${name(el)}`);
+    }
+  }
   return problems.slice(0, 15);
 }
 
 async function shoot(browser, theme, width, mode = "home") {
   const graph = mode.startsWith("graph");
+  const touch = width < 1024;
   const context = await browser.newContext({
-    viewport: { width, height: width >= 1024 ? 900 : 844 },
+    viewport: { width, height: HEIGHTS[width] },
     deviceScaleFactor: 1,
     reducedMotion: graph ? "no-preference" : "reduce",
     colorScheme: theme,
-    ...(graph && width < 1024 ? { hasTouch: true, isMobile: true } : {}), // a phone: flat graph
+    ...(touch ? { hasTouch: true, isMobile: true } : {}), // phone or tablet: no tilt, flat graph
   });
   await context.addInitScript(
     ([t, chat]) => {
@@ -140,7 +154,8 @@ async function shoot(browser, theme, width, mode = "home") {
     await page.keyboard.type("target");
   }
   await page.screenshot({ path: new URL(`${label}.png`, OUT).pathname.replace(/^\/(\w:)/, "$1") });
-  const problems = mode === "palette" ? [] : await page.evaluate(layoutProblems, graph ? panel : "body");
+  const root = mode === "palette" ? "dialog[open]" : graph ? panel : "body";
+  const problems = await page.evaluate(layoutProblems, [root, touch]);
   if (graph) {
     // The platform's transform: tilted with a fine pointer, "none" (flat) on the touch phone.
     const tilt = await page.locator(`${panel} .graph-3d`).evaluate((el) => getComputedStyle(el).transform);
@@ -155,8 +170,8 @@ const browser = await chromium.launch();
 let failed = 0;
 try {
   const runs = [];
-  for (const mode of ["home", "chat", "graph-done", "graph-run"]) for (const theme of THEMES) for (const width of WIDTHS) runs.push([theme, width, mode]);
-  runs.push(["dark", 1440, "palette"], ["light", 390, "palette"]);
+  for (const mode of ["home", "palette", "chat", "graph-done"]) for (const theme of THEMES) for (const width of WIDTHS) runs.push([theme, width, mode]);
+  for (const theme of THEMES) for (const width of [1440, 390]) runs.push([theme, width, "graph-run"]);
   for (const [theme, width, mode] of runs) {
     const { label, note, problems } = await shoot(browser, theme, width, mode);
     console.log(`${problems.length ? "✗" : "✓"} ${label}.png${note}${problems.length ? "" : "  (no overflow, no overlapping text)"}`);

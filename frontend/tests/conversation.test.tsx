@@ -61,7 +61,10 @@ describe("ChartCard", () => {
     expect(within(table).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Region", "Revenue (BDT)", "Share"]);
 
     await userEvent.click(screen.getByRole("button", { name: "Show as a donut" }));
-    expect(screen.getByRole("button", { name: "Dhaka: BDT 204.21 crore, 31.8% of the total" })).toBeTruthy();
+    // Named by its visible text plus the exact value (jsdom drops the spaces a browser adds between parts).
+    const squash = (t: string) => t.replace(/\s+/g, "");
+    const dhaka = "Dhaka: 204.2 Cr (BDT 204.21 crore), 31.8% of the total";
+    expect(screen.getByRole("button", { name: (n) => squash(n) === squash(dhaka) })).toBeTruthy();
   });
 
   it("exports the chart data as CSV", async () => {

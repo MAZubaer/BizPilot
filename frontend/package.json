@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
-    "screenshots": "node scripts/screenshots.mjs"
+    "screenshots": "node scripts/screenshots.mjs",
+    "a11y": "node scripts/a11y.mjs",
+    "size": "node scripts/bundle-size.mjs"
   },
   "dependencies": {
     "cmdk": "1.1.1",
@@ -20,6 +22,7 @@
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.15",

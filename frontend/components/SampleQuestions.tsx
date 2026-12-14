@@ -20,7 +20,7 @@ export default function SampleQuestions({ questions, failed, disabled, onPick }:
             type="button"
             disabled={disabled}
             onClick={() => onPick(q)}
-            className="lift w-full rounded-lg border border-transparent px-2.5 py-2 text-left text-[13px] leading-snug text-text-2 hover:bg-panel disabled:cursor-not-allowed disabled:opacity-50"
+            className="lift w-full rounded-lg border pointer-coarse:min-h-11 border-transparent px-2.5 py-2 text-left text-[13px] leading-snug text-text-2 hover:bg-panel disabled:cursor-not-allowed disabled:opacity-50"
           >
             {q}
           </button>

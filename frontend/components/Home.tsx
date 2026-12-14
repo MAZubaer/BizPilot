@@ -65,7 +65,7 @@ export default function Home({ kpis, kpisFailed, busy, onAsk, onRetryKpis }: Pro
         ) : kpisFailed ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded-card border border-amber-border bg-amber-bg p-4 text-sm text-amber-text">
             The dashboard numbers could not be loaded. You can still ask a question below.
-            <button type="button" onClick={onRetryKpis} className="lift rounded-btn border border-amber-border px-3 py-1.5 font-semibold">
+            <button type="button" onClick={onRetryKpis} className="lift rounded-btn border border-amber-border px-3 py-1.5 font-semibold pointer-coarse:min-h-11">
               Try again
             </button>
           </div>

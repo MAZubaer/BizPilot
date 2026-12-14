@@ -31,7 +31,7 @@ export default function SourceChips({ sources }: { sources: Source[] }) {
               onClick={() => setOpen(isOpen ? null : key(s))}
               aria-expanded={isOpen}
               aria-controls={snippetId}
-              className={`lift inline-flex min-h-8 items-center gap-1.5 rounded-full border bg-violet-bg px-3 text-xs font-medium text-violet-text ${
+              className={`lift inline-flex min-h-8 items-center gap-1.5 rounded-full pointer-coarse:min-h-11 border bg-violet-bg px-3 text-xs font-medium text-violet-text ${
                 isOpen ? "border-violet shadow-[0_0_18px_var(--violet-glow)]" : "border-violet-border"
               }`}
             >
@@ -50,7 +50,7 @@ export default function SourceChips({ sources }: { sources: Source[] }) {
         {cited.length > 0 && chips(cited, "Cited sources")}
         {others.length > 0 && (
           <details className="group">
-            <summary className="lift inline-flex min-h-8 cursor-pointer list-none items-center rounded-full border border-border px-3 text-xs text-muted hover:text-text [&::-webkit-details-marker]:hidden">
+            <summary className="lift inline-flex min-h-8 cursor-pointer pointer-coarse:min-h-11 list-none items-center rounded-full border border-border px-3 text-xs text-muted hover:text-text [&::-webkit-details-marker]:hidden">
               Other sections searched ({others.length})
             </summary>
             <div className="mt-2">{chips(others, "Other sections searched")}</div>

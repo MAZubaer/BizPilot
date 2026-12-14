@@ -73,7 +73,7 @@ export default function TracePanel({ message }: { message?: ChatMessage }) {
           onClick={playing ? replay.stop : () => void replay.start()}
           disabled={!playing && !replay.canReplay}
           title={playing ? undefined : "Play this request's steps again"}
-          className="lift flex h-9 shrink-0 items-center gap-1.5 rounded-btn border border-cyan-border bg-cyan-bg px-3 text-xs text-cyan-text disabled:pointer-events-none disabled:opacity-50"
+          className="lift flex h-9 shrink-0 items-center pointer-coarse:h-11 gap-1.5 rounded-btn border border-cyan-border bg-cyan-bg px-3 text-xs text-cyan-text disabled:pointer-events-none disabled:opacity-50"
         >
           {playing ? <StopIcon className="h-3 w-3" /> : <PlayIcon className="h-3 w-3" />}
           {playing ? "Stop replay" : "Replay"}

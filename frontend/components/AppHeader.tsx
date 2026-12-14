@@ -32,7 +32,7 @@ export default function AppHeader({ chatTitle, onOpenMenu, onOpenPalette, onOpen
         <MenuIcon />
       </button>
 
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex shrink-0 items-center gap-2.5">
         <HexLogo spin className="h-[30px] w-[30px]" />
         <span className="font-display text-lg font-semibold">BizPilot</span>
         <span className="hidden text-[13px] text-muted xl:inline">AI Copilot for Business</span>
@@ -49,13 +49,13 @@ export default function AppHeader({ chatTitle, onOpenMenu, onOpenPalette, onOpen
         type="button"
         onClick={onOpenPalette}
         aria-keyshortcuts="Control+K Meta+K"
-        className="lift hidden h-10 min-w-0 items-center gap-2.5 rounded-btn border border-border bg-panel px-3 text-left text-muted md:flex lg:w-72"
+        className="lift hidden h-10 w-72 min-w-0 items-center gap-2.5 rounded-btn border border-border bg-panel px-3 text-left text-muted pointer-coarse:h-11 lg:flex"
       >
         <SearchIcon className="h-4 w-4 shrink-0" />
         <span className="flex-1 truncate">Search or ask anything…</span>
         <kbd className="rounded-md border border-border-strong px-1.5 font-mono text-[11px]">{shortcut}</kbd>
       </button>
-      <button type="button" onClick={onOpenPalette} aria-label={`Search or ask (${shortcut})`} className={`${iconButton} md:hidden`}>
+      <button type="button" onClick={onOpenPalette} aria-label={`Search or ask (${shortcut})`} className={`${iconButton} lg:hidden`}>
         <SearchIcon />
       </button>
 

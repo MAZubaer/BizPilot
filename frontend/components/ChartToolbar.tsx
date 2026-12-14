@@ -11,7 +11,7 @@ export function ToggleButton({ pressed, onClick, children, label }: ToggleProps)
       onClick={onClick}
       aria-pressed={pressed}
       aria-label={label}
-      className={`h-8 rounded-lg border px-3 text-xs transition-colors ${
+      className={`h-8 min-w-8 rounded-lg border px-3 text-xs transition-colors pointer-coarse:h-11 pointer-coarse:min-w-11 ${
         pressed ? "border-cyan-border bg-cyan-bg text-cyan-text" : "border-border text-muted hover:text-text"
       }`}
     >
@@ -26,7 +26,7 @@ export function ActionButton({ onClick, children, label }: { onClick: () => void
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="lift h-8 rounded-lg border border-border px-3 text-xs text-muted hover:text-text"
+      className="lift h-8 min-w-8 rounded-lg border border-border px-3 text-xs text-muted hover:text-text pointer-coarse:h-11 pointer-coarse:min-w-11"
     >
       {children}
     </button>

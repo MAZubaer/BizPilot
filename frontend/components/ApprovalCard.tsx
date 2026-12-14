@@ -54,7 +54,7 @@ export default function ApprovalCard({ approval, disabled, onDecide }: Props) {
       </header>
 
       <div className="flex flex-col gap-3 p-4 sm:p-5">
-        <h3 id={`${ids}-title`} className="text-xl font-semibold">{approval.title}</h3>
+        <h2 id={`${ids}-title`} className="text-xl font-semibold">{approval.title}</h2>
         <div className="max-h-80 overflow-y-auto text-sm text-text-2" tabIndex={0} role="region" aria-label={`Preview of ${approval.title}`}>
           <Markdown text={approval.preview_md} />
         </div>

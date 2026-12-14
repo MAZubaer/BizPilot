@@ -44,7 +44,7 @@ export default function Composer({ variant, busy, placeholder, onSend }: Props) 
         e.preventDefault();
         submit();
       }}
-      className={`flex items-end gap-2.5 rounded-card border border-cyan-border py-2 pl-4 pr-2 shadow-composer ${
+      className={`flex items-end gap-2.5 rounded-card border border-cyan-border py-2 pl-4 pr-2 shadow-composer has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-cyan ${
         floating ? "bg-[var(--glass)] backdrop-blur" : "bg-panel"
       }`}
     >
