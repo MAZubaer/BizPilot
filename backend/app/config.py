@@ -135,6 +135,12 @@ REQUEST_ID_PATTERN = r"^[0-9a-f]{32}$"
 RATE_LIMIT_PER_10MIN = int(os.environ.get("RATE_LIMIT_PER_10MIN") or 20)   # per IP, chat + approve
 RATE_LIMIT_PER_DAY = 100                         # per IP, daily cap
 REQUEST_TIMEOUT_S = 270        # whole request; Vercel stops a function at 300 s
+# Remote MCP endpoint (PLAN.md 15): the MCP server's read-only tools over Streamable HTTP.
+MCP_PATH = "/api/mcp"
+MCP_TOKEN_MIN_CHARS = 32       # a shorter MCP_TOKEN (or none) keeps the endpoint switched off (503)
+MCP_RATE_LIMIT_PER_10MIN = 30  # tools/call requests per IP, counted apart from chat + approve
+MCP_RATE_LIMIT_PER_DAY = 300
+MCP_MAX_BODY_BYTES = 64_000    # one JSON-RPC message; SQL is capped at SQL_MAX_LENGTH anyway
 SSE_HEARTBEAT_S = 10           # SSE comment line when no event for this long (keeps proxies open)
 TOKEN_CHUNK_CHARS = 24         # the verified answer is streamed in chunks of about this size
 SAMPLE_QUESTIONS = [           # PLAN.md 7, shown on the empty screen

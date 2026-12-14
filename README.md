@@ -149,7 +149,7 @@ Full per-scenario table: [`backend/eval/results.md`](backend/eval/results.md). R
 
 ## MCP server
 
-BizPilot's tools are also available to any [Model Context Protocol](https://modelcontextprotocol.io) client, such as Claude Desktop. The server (`backend/mcp_server/server.py`, official MCP Python SDK) runs locally over stdio and exposes six **read-only** tools:
+BizPilot's tools are also available to any [Model Context Protocol](https://modelcontextprotocol.io) client, such as Claude Desktop or a claude.ai custom connector. The server (`backend/mcp_server/server.py`, official MCP Python SDK) exposes six **read-only** tools, either locally over stdio or remotely at `/api/mcp`:
 
 | Tool | What it does |
 |---|---|
@@ -159,7 +159,22 @@ BizPilot's tools are also available to any [Model Context Protocol](https://mode
 | `calculator` | Exact arithmetic (accepts Indian number format) |
 | `doc_search` | Policy sections with excerpts to cite (needs `DATABASE_URL` and `GEMINI_API_KEY`) |
 
-There are no write tools and the server makes no LLM calls; the client's own model does the talking. Add this to Claude Desktop's config (**Settings → Developer → Edit Config**) with your own paths, then restart Claude Desktop:
+There are no write tools and the server makes no LLM calls; the client's own model does the talking.
+
+**Remote (claude.ai, Claude Code):**
+- **Endpoint:** the deployed backend serves the same tools at `https://bizpilot-drab.vercel.app/api/mcp` (`backend/mcp_server/remote.py`).
+- **Transport:** Streamable HTTP, stateless, JSON responses, so it suits serverless.
+- **Auth:** every request needs `Authorization: Bearer <MCP_TOKEN>`. The token is compared in constant time, and a missing or wrong one gets 401.
+- **Rate limit:** tool calls are limited per IP (30 per 10 minutes) in their own Neon bucket.
+
+To add it in claude.ai:
+1. Go to **Customize → Connectors → + Add → Add custom connector**.
+2. Enter the URL above.
+3. Choose sign-in method **API key**, paste the token, and set **Send as: Authorization: Bearer**.
+
+In Claude Code: `claude mcp add --transport http bizpilot https://bizpilot-drab.vercel.app/api/mcp --header "Authorization: Bearer <token>"`.
+
+**Local (Claude Desktop, stdio):** add this to Claude Desktop's config (**Settings → Developer → Edit Config**) with your own paths, then restart Claude Desktop:
 
 ```json
 {
@@ -212,7 +227,7 @@ Charts are hand-built (CSS 3D columns, SVG line and donut, no chart library). Ea
 | Memory, traces, reports | Neon Postgres (LangGraph Postgres checkpointer, trace and report tables) |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, cmdk |
 | Testing | pytest, vitest + Testing Library, Playwright, axe-core |
-| Integration | MCP Python SDK (stdio server) |
+| Integration | MCP Python SDK (stdio locally, Streamable HTTP at `/api/mcp`) |
 | Hosting | Vercel Services (frontend + backend in one project), all free tiers |
 
 ---
@@ -299,11 +314,12 @@ BizPilot runs as **one Vercel project with two services** (`vercel.json`): `fron
    | `DATABASE_URL` | Neon **pooled** connection string (app tables, traces, rate limit) |
    | `DATABASE_URL_DIRECT` | Neon **direct** connection string (LangGraph checkpointer) |
    | `RATE_LIMIT_PER_10MIN` | Optional: requests per IP per 10 minutes (default 20) |
+   | `MCP_TOKEN` | Optional: secret (32+ characters) for the remote MCP endpoint `/api/mcp`; without it the endpoint is off (503) |
    | `APP_ENV` | Optional: environment label, e.g. `production` |
 
 4. Deploy, then check `/api/health`. `/api/health/llm` makes one small real LLM call, so don't poll it.
 
-`.vercelignore` keeps tests, the eval suite, the MCP server and docs out of the upload, but keeps `backend/data/nobo.db`, which the backend needs.
+`.vercelignore` keeps tests, the eval suite and docs out of the upload, but keeps `backend/data/nobo.db`, which the backend needs.
 
 ## Project structure
 
@@ -326,7 +342,7 @@ BizPilot/
 │   ├── data/                   # nobo.db, ground_truth.json, policies/*.md
 │   ├── scripts/                # generate_data, init_neon, ingest_policies
 │   ├── eval/                   # scenarios.yaml, run_eval.py, scoring.py, results.md
-│   ├── mcp_server/server.py    # MCP server (local only)
+│   ├── mcp_server/             # server.py: MCP tools (stdio); remote.py: the same at /api/mcp
 │   └── tests/                  # pytest, LLM mocked
 └── frontend/                   # Next.js service
     ├── app/                    # layout, page, design tokens

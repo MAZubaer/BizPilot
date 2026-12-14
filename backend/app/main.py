@@ -16,11 +16,14 @@ Endpoints (PLAN.md 6.7):
   GET  /api/reports/{id}  a report's markdown and status
   GET  /api/samples       the sample questions for the empty screen
   GET  /api/kpis          home-screen numbers from nobo.db (no LLM; cached, app/kpis.py)
+  POST /api/mcp           the MCP server's read-only tools over Streamable HTTP (mcp_server/remote.py),
+                          Bearer MCP_TOKEN, own rate limit; its session manager runs in the lifespan
 Guardrails here: request validation (message length, id formats) and the per-IP rate limit.
 """
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 import os
 import sqlite3
 import time
@@ -39,8 +42,21 @@ from app.db import NeonError
 from app.streaming import stream_request
 from app.tools.common import ToolError
 from app.tools.reports import get_report
+from mcp_server import remote as mcp_remote
 
-app = FastAPI(title="BizPilot API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Starts the MCP session manager (the SDK needs its task group running; Vercel runs this)."""
+    async with mcp_remote.running():
+        yield
+
+
+app = FastAPI(title="BizPilot API", lifespan=lifespan)
+# A plain Route (not a Mount), so /api/mcp answers without a redirect to /api/mcp/. POST only: in
+# stateless mode a GET stream could never carry a message and would hold a Vercel function open
+# until its time limit, so GET and DELETE get 405 (allowed by the MCP spec).
+app.add_route(config.MCP_PATH, mcp_remote.McpEndpoint(), methods=["POST"])
 
 
 @app.get("/api/health")
@@ -136,16 +152,8 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
     return JSONResponse({"error": f"Invalid {field or 'request'}: {first['msg']}"}, status_code=422)
 
 
-def client_ip(request: Request) -> str:
-    """Vercel puts the real client IP first in X-Forwarded-For."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
-
-
 def rate_limited(request: Request) -> JSONResponse | None:
-    message = ratelimit.check_and_count(client_ip(request))
+    message = ratelimit.check_and_count(ratelimit.client_ip(request))
     return JSONResponse({"error": message}, status_code=429) if message else None
 
 

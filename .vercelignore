@@ -10,7 +10,7 @@
 !**/.env.example
 **/tests
 backend/eval
-backend/mcp_server
+# backend/mcp_server IS deployed: app/main.py serves its tools at /api/mcp
 docs
 
 # Private docs (also in .gitignore)

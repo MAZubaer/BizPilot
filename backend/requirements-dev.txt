@@ -5,4 +5,3 @@ python-dotenv          # lets "uvicorn --env-file ../.env" load your keys
 pytest==9.2.0
 httpx==0.29.0          # needed by FastAPI's TestClient
 PyYAML==6.0.4          # eval/scenarios.yaml (eval only, not deployed)
-mcp==2.3.0             # MCP server (mcp_server/, local only, not deployed). 2.x: FastMCP is now MCPServer

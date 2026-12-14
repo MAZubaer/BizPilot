@@ -1,6 +1,8 @@
 """BizPilot MCP server (PLAN.md 15): BizPilot's read-only tools for any MCP client (Claude Desktop...).
 
 Run from backend/:  .venv\\Scripts\\python -m mcp_server.server   (stdio transport)
+The same `mcp` object is also served remotely over Streamable HTTP at /api/mcp (mcp_server/remote.py),
+so both transports share these tool definitions.
 
 - Built with the official MCP Python SDK 2.x, where FastMCP is called MCPServer.
 - Every tool reuses the app's own code with all its guards: sql_query/analyse/calculator go through

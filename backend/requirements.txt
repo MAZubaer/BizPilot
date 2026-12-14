@@ -11,3 +11,4 @@ psycopg[binary]==3.3.10   # Neon Postgres (M4); binary build includes libpq
 google-genai==3.9.0       # Gemini embeddings for the policy RAG (M4)
 langgraph-checkpoint-postgres==3.3.0  # LangGraph memory: Postgres checkpointer on Neon (M5)
 langchain-openai==1.8.9   # ChatOpenAI for Cloudflare Workers AI's OpenAI-compatible endpoint (fallback LLM)
+mcp==2.3.0                # MCP server: stdio locally (mcp_server/server.py) and /api/mcp (mcp_server/remote.py). 2.x: FastMCP is now MCPServer

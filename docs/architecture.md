@@ -31,8 +31,9 @@ flowchart TB
     LLM <-->|"tokens per minute"| PG
     TL -->|"embeddings"| GEM["Gemini gemini-embedding-001<br/>(768 dims)"]
 
-    MCP["MCP server (local, stdio)<br/>backend/mcp_server/server.py"] -->|"same read-only tools"| TL
-    CD([Claude Desktop]) --> MCP
+    MCP["MCP server: backend/mcp_server/<br/>stdio locally · /api/mcp remotely"] -->|"same read-only tools"| TL
+    CD([Claude Desktop]) -->|stdio| MCP
+    CA([claude.ai / Claude Code]) -->|"HTTPS /api/mcp<br/>Bearer MCP_TOKEN"| MCP
 ```
 
 - **One domain, two services.**
@@ -50,7 +51,7 @@ flowchart TB
   - Every agent calls one function in `app/llm.py` with a role. The role picks the chain from `config.ROLE_CHAINS`.
   - A provider without its key is skipped. A failure, timeout, 429 or 403 moves to the next model.
   - The token pacer keeps each Groq model under its 8K tokens/minute free limit, using counters in Neon that all instances share.
-- **MCP.** The same tools, with the same guards, are exposed to Claude Desktop through a local MCP server. It has no write tools and makes no LLM calls.
+- **MCP.** The same tools, with the same guards, are exposed to MCP clients: Claude Desktop through a local stdio server, and claude.ai or Claude Code through `/api/mcp` on the deployed backend (Streamable HTTP, stateless, JSON responses, bearer token, rate-limited tool calls). It has no write tools and makes no LLM calls.
 
 ---
 
