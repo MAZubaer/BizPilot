@@ -62,6 +62,48 @@ export function useTilt<T extends HTMLElement>(max = 10, lift = 14) {
 }
 
 /**
+ * The pointer's position over the element as --px and --py (-0.5 … 0.5), for CSS that turns them into a
+ * rotation (the agent graph's platform, .graph-3d in globals.css). Written straight on the element in
+ * requestAnimationFrame, so moving the pointer never re-renders React. Off on touch screens and under
+ * prefers-reduced-motion; removed when the pointer leaves, so the CSS falls back to its resting angle.
+ */
+export function usePointerVars<T extends HTMLElement>() {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || coarsePointer() || prefersStill()) return;
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+    const paint = () => {
+      frame = 0;
+      el.style.setProperty("--px", x.toFixed(3));
+      el.style.setProperty("--py", y.toFixed(3));
+    };
+    const move = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      x = Math.max(-0.5, Math.min(0.5, (e.clientX - r.left) / r.width - 0.5));
+      y = Math.max(-0.5, Math.min(0.5, (e.clientY - r.top) / r.height - 0.5));
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    const leave = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      el.style.removeProperty("--px");
+      el.style.removeProperty("--py");
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      leave();
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerleave", leave);
+    };
+  }, []);
+  return ref;
+}
+
+/**
  * Count a number up from 0 once (ease-out), writing the text into the element. The element is
  * rendered with the final text, so without JavaScript, with reduced motion and for screen readers
  * (give the final value in an aria-label or sr-only text) it simply shows the result.

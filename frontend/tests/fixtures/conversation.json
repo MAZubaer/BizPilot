@@ -20,7 +20,15 @@
           ]
         }
       ],
-      "sources": [], "traces": [], "pending": false,
+      "sources": [], "traces": [
+        { "step": 1, "kind": "llm", "agent": "supervisor", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 980, "tokens_out": 128, "tokens_cached": 0, "latency_ms": 410, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 2, "kind": "node", "agent": "supervisor", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 440, "input_summary": null, "output_summary": "data: Which region has the highest Textiles revenue (all months)?", "error": null },
+        { "step": 3, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 1310, "tokens_out": 174, "tokens_cached": 0, "latency_ms": 2300, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 4, "kind": "tool", "agent": "data", "tool": "sql_query", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 48, "input_summary": "{\"query\":\"SELECT region, SUM(revenue_bdt) AS revenue_bdt FROM sales WHERE division = 'Textiles' GROUP BY region ORDER BY revenue_bdt DESC\"}", "output_summary": "4 rows: Chattogram 2,57,63,26,639 BDT = 257.63 crore; Dhaka 204.21 crore; Khulna 102.72 crore; Sylhet 77.02 crore", "error": null },
+        { "step": 5, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 1690, "tokens_out": 436, "tokens_cached": 0, "latency_ms": 3900, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 6, "kind": "node", "agent": "run_step", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 6288, "input_summary": null, "output_summary": "step 1 (data) ok: Chattogram sells the most Textiles: 257.63 crore.", "error": null },
+        { "step": 7, "kind": "node", "agent": "final", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 3, "input_summary": null, "output_summary": "Chattogram sells the most Textiles: 257.63 crore.", "error": null }
+      ], "pending": false,
       "done": {
         "request_id": "0b1e7c2a9d4f4e6b8a3c5d7e9f1a2b3c", "status": "done", "total_tokens": 4718, "total_ms": 9800,
         "unverified_numbers": [], "unverified_citations": [], "report": null
@@ -52,7 +60,15 @@
           ]
         }
       ],
-      "sources": [], "traces": [], "pending": false,
+      "sources": [], "traces": [
+        { "step": 1, "kind": "llm", "agent": "supervisor", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 1004, "tokens_out": 131, "tokens_cached": 0, "latency_ms": 430, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 2, "kind": "node", "agent": "supervisor", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 460, "input_summary": null, "output_summary": "data: What was the monthly Textiles revenue in 2026?", "error": null },
+        { "step": 3, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 1420, "tokens_out": 190, "tokens_cached": 0, "latency_ms": 2500, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 4, "kind": "tool", "agent": "data", "tool": "sql_query", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 52, "input_summary": "{\"query\":\"SELECT month, SUM(revenue_bdt) AS revenue_bdt FROM sales WHERE division = 'Textiles' AND month LIKE '2026-%' GROUP BY month ORDER BY month\"}", "output_summary": "11 rows: 2026-01 … 2026-11; max 2026-03 42.48 crore", "error": null },
+        { "step": 5, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 2010, "tokens_out": 481, "tokens_cached": 0, "latency_ms": 4700, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 6, "kind": "node", "agent": "run_step", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 7292, "input_summary": null, "output_summary": "step 1 (data) ok: Textiles revenue peaked in March 2026 at 42.48 crore.", "error": null },
+        { "step": 7, "kind": "node", "agent": "final", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 3, "input_summary": null, "output_summary": "Textiles revenue peaked in March 2026 at 42.48 crore.", "error": null }
+      ], "pending": false,
       "done": {
         "request_id": "1c2e8d3b0e5a4f7c9b4d6e8f0a2b3c4d", "status": "done", "total_tokens": 5236, "total_ms": 11400,
         "unverified_numbers": [], "unverified_citations": [], "report": null
@@ -75,7 +91,15 @@
           ]
         }
       ],
-      "sources": [], "traces": [], "pending": false,
+      "sources": [], "traces": [
+        { "step": 1, "kind": "llm", "agent": "supervisor", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 990, "tokens_out": 120, "tokens_cached": 0, "latency_ms": 390, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 2, "kind": "node", "agent": "supervisor", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 420, "input_summary": null, "output_summary": "data: What was the revenue by division for Jan–Nov 2026?", "error": null },
+        { "step": 3, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 1205, "tokens_out": 160, "tokens_cached": 0, "latency_ms": 2100, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 4, "kind": "tool", "agent": "data", "tool": "sql_query", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 45, "input_summary": "{\"query\":\"SELECT division, SUM(revenue_bdt) AS revenue_bdt FROM sales WHERE month BETWEEN '2026-01' AND '2026-11' GROUP BY division\"}", "output_summary": "3 rows: Building Materials 403.84 crore; Textiles 351.29 crore; Consumer Goods 254.33 crore", "error": null },
+        { "step": 5, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 1530, "tokens_out": 397, "tokens_cached": 0, "latency_ms": 3500, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 6, "kind": "node", "agent": "run_step", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 5685, "input_summary": null, "output_summary": "step 1 (data) ok: Building Materials earned the most in Jan–Nov 2026: 403.84 crore.", "error": null },
+        { "step": 7, "kind": "node", "agent": "final", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 3, "input_summary": null, "output_summary": "Building Materials earned the most in Jan–Nov 2026: 403.84 crore.", "error": null }
+      ], "pending": false,
       "done": {
         "request_id": "2d3f9e4c1f6b4a8d0c5e7f9a1b3c4d5e", "status": "done", "total_tokens": 4402, "total_ms": 8700,
         "unverified_numbers": ["40%"], "unverified_citations": [], "report": null
@@ -95,7 +119,28 @@
         { "doc_name": "Procurement Policy", "section": "3.4", "title": "No splitting", "snippet": "An order must not be split into smaller POs to stay below an approval limit.", "cited": false },
         { "doc_name": "Procurement Policy", "section": "7.1", "title": "What is a breach", "snippet": "A PO approved by a person below the required level in Section 3.1, or approved without the quotations required in Section 4.1, is a breach of this policy.", "cited": false }
       ],
-      "traces": [], "pending": false,
+      "traces": [
+        { "step": 1, "kind": "llm", "agent": "supervisor", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 880, "tokens_out": 116, "tokens_cached": 0, "latency_ms": 380, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 2, "kind": "node", "agent": "supervisor", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 410, "input_summary": null, "output_summary": "doc: What do the procurement rules say about approval limits and quotations?; data: Which purchase orders break the approval-limit or three-quotation rules?", "error": null },
+        { "step": 3, "kind": "llm", "agent": "doc", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 1650, "tokens_out": 142, "tokens_cached": 0, "latency_ms": 2100, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 4, "kind": "tool", "agent": "doc", "tool": "doc_search", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 900, "input_summary": "approval limits for purchase orders", "output_summary": "5 sections: Procurement Policy §3.1, §3.3, §3.4, §4.1, §7.1", "error": null },
+        { "step": 5, "kind": "tool", "agent": "doc", "tool": "doc_search", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 820, "input_summary": "three quotations rule", "output_summary": "4 sections: Procurement Policy §4.1, §4.2, §3.1, §7.1", "error": null },
+        { "step": 6, "kind": "tool", "agent": "doc", "tool": "doc_search", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 780, "input_summary": "who approves orders above 5,00,000 BDT", "output_summary": "4 sections: Procurement Policy §3.1, §3.3, §3.4, §2.1", "error": null },
+        { "step": 7, "kind": "llm", "agent": "doc", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 3980, "tokens_out": 465, "tokens_cached": 1536, "latency_ms": 6900, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 8, "kind": "node", "agent": "run_step", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 12000, "input_summary": null, "output_summary": "step 1 (doc) ok: Orders above 5,00,000 BDT need a Director; orders above 2,00,000 BDT need three written quotations.", "error": null },
+        { "step": 9, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 310, "input_summary": "groq, attempt 1", "output_summary": null, "error": "429 Too Many Requests: rate limit reached for tokens per minute" },
+        { "step": 10, "kind": "llm", "agent": "data", "tool": null, "model": "qwen/qwen3.8-27b", "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 820, "input_summary": "groq, attempt 1", "output_summary": null, "error": "503 Service Unavailable" },
+        { "step": 11, "kind": "llm", "agent": "data", "tool": null, "model": "gemini-3.5-flash-lite", "tokens_in": 3900, "tokens_out": 210, "tokens_cached": 0, "latency_ms": 1900, "input_summary": "gemini, attempt 1", "output_summary": null, "error": null },
+        { "step": 12, "kind": "tool", "agent": "data", "tool": "sql_query", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 60, "input_summary": "{\"query\":\"SELECT id, amount_bdt, approved_by_level FROM purchase_orders WHERE amount_bdt > 500000 AND approved_by_level <> 'Director'\"}", "output_summary": "3 rows: ids 61, 113, 169", "error": null },
+        { "step": 13, "kind": "llm", "agent": "data", "tool": null, "model": "gemini-3.5-flash-lite", "tokens_in": 5200, "tokens_out": 260, "tokens_cached": 0, "latency_ms": 1700, "input_summary": "gemini, attempt 1", "output_summary": null, "error": null },
+        { "step": 14, "kind": "tool", "agent": "data", "tool": "sql_query", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 55, "input_summary": "{\"query\":\"SELECT id, amount_bdt, quotations FROM purchase_orders WHERE amount_bdt > 200000 AND quotations < 3\"}", "output_summary": "2 rows: ids 81, 152", "error": null },
+        { "step": 15, "kind": "tool", "agent": "data", "tool": "sql_query", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 50, "input_summary": "{\"query\":\"SELECT id FROM purchase_orders WHERE amount_bdt > approver_limit_bdt\"}", "output_summary": "0 rows", "error": null },
+        { "step": 16, "kind": "llm", "agent": "data", "tool": null, "model": "gemini-3.5-flash-lite", "tokens_in": 6900, "tokens_out": 420, "tokens_cached": 2509, "latency_ms": 2300, "input_summary": "gemini, attempt 1", "output_summary": null, "error": null },
+        { "step": 17, "kind": "llm", "agent": "data", "tool": null, "model": "gemini-3.5-flash-lite", "tokens_in": 6800, "tokens_out": 598, "tokens_cached": 0, "latency_ms": 2600, "input_summary": "gemini, attempt 1", "output_summary": null, "error": null },
+        { "step": 18, "kind": "node", "agent": "run_step", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 12500, "input_summary": null, "output_summary": "step 2 (data) ok: 5 purchase orders broke the policy: 61, 113, 169 (§3.1) and 81, 152 (§4.1).", "error": null },
+        { "step": 19, "kind": "llm", "agent": "final", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 2310, "tokens_out": 281, "tokens_cached": 0, "latency_ms": 1450, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 20, "kind": "node", "agent": "final", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 1500, "input_summary": null, "output_summary": "Yes. 5 purchase orders broke the procurement policy.", "error": null }
+      ], "pending": false,
       "done": {
         "request_id": "3e4a0f5d2a7c4b9e1d6f8a0b2c4d5e6f", "status": "done", "total_tokens": 34112, "total_ms": 30900,
         "unverified_numbers": [], "unverified_citations": [], "report": null
@@ -114,11 +159,16 @@
         "preview_md": "## Summary\n- Total Q3 2026 revenue: 271.98 crore.\n- Khulna · Building Materials reached 82.01% of target, 4.04 crore short.\n- All other 11 division–region pairs met target (101.34% – 106.96%).\n\n## Next steps\n- Review the Khulna Building Materials pipeline with the regional team."
       },
       "traces": [
-        { "step": 1, "kind": "llm", "agent": "supervisor", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 1840, "tokens_out": 212, "tokens_cached": 0, "latency_ms": 1320, "input_summary": "plan the request", "output_summary": "2 steps: data, report", "error": null },
-        { "step": 2, "kind": "tool", "agent": "data", "tool": "run_sql", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 42, "input_summary": "SELECT … Q3 2026 revenue and targets", "output_summary": "12 rows", "error": null },
-        { "step": 3, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 3120, "tokens_out": 388, "tokens_cached": 0, "latency_ms": 2860, "input_summary": "summarise the results", "output_summary": "Q3 totals and target misses", "error": null },
-        { "step": 4, "kind": "llm", "agent": "report", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 2410, "tokens_out": 520, "tokens_cached": 0, "latency_ms": 3410, "input_summary": "draft the report", "output_summary": "Q3 2026 Sales Review", "error": null },
-        { "step": 5, "kind": "node", "agent": "approval", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 5, "input_summary": null, "output_summary": "awaiting approval", "error": null }
+        { "step": 1, "kind": "llm", "agent": "supervisor", "tool": null, "model": "openai/gpt-oss-20b", "tokens_in": 1640, "tokens_out": 212, "tokens_cached": 0, "latency_ms": 1320, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 2, "kind": "node", "agent": "supervisor", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 1350, "input_summary": null, "output_summary": "data: What were Q3 2026 revenue and target attainment by division and region?", "error": null },
+        { "step": 3, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 2050, "tokens_out": 180, "tokens_cached": 0, "latency_ms": 1100, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 4, "kind": "tool", "agent": "data", "tool": "sql_query", "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 42, "input_summary": "{\"query\":\"SELECT division, region, SUM(revenue_bdt), SUM(target_bdt) FROM sales JOIN targets USING (division, region, month) WHERE month BETWEEN '2026-07' AND '2026-09' GROUP BY division, region\"}", "output_summary": "12 rows", "error": null },
+        { "step": 5, "kind": "llm", "agent": "data", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 1120, "tokens_out": 368, "tokens_cached": 0, "latency_ms": 1760, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 6, "kind": "node", "agent": "run_step", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 2950, "input_summary": null, "output_summary": "step 1 (data) ok: Q3 2026 revenue and target attainment for 12 division-region pairs.", "error": null },
+        { "step": 7, "kind": "llm", "agent": "report", "tool": null, "model": "openai/gpt-oss-120b", "tokens_in": 2410, "tokens_out": 510, "tokens_cached": 0, "latency_ms": 3100, "input_summary": "groq, attempt 1", "output_summary": null, "error": null },
+        { "step": 8, "kind": "node", "agent": "report", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 3110, "input_summary": null, "output_summary": "report written", "error": null },
+        { "step": 9, "kind": "node", "agent": "save_report", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 180, "input_summary": null, "output_summary": "report rep_40240887a73f pending", "error": null },
+        { "step": 10, "kind": "node", "agent": "approval", "tool": null, "model": null, "tokens_in": 0, "tokens_out": 0, "tokens_cached": 0, "latency_ms": 2, "input_summary": null, "output_summary": "paused for approval", "error": null }
       ],
       "pending": false,
       "done": {

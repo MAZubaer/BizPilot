@@ -166,7 +166,7 @@ export default function BizPilotApp() {
           )}
         </main>
         {inChat && (
-          <aside aria-label="Agent trace" className="hidden w-[360px] shrink-0 border-l border-border bg-panel-2 xl:block">
+          <aside aria-label="Agent trace" className="hidden w-[380px] shrink-0 border-l border-border bg-panel-2 xl:block">
             <TracePanel message={chat.traced} />
           </aside>
         )}

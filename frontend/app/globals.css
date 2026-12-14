@@ -168,6 +168,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
   background: repeating-linear-gradient(to bottom, var(--cyan) 0 6px, transparent 6px 12px) !important;
   animation: bp-flow-y 0.45s linear infinite;
 }
+.flow-rev { animation-direction: reverse; } /* dashes moving left (or up) */
 
 .lift { transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s; }
 .lift:hover, .lift:focus-visible {
@@ -196,10 +197,26 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
 .tilt[data-tilting="true"] { box-shadow: var(--depth-tilt); }
 .tilt:focus-visible { --tz: 10px; box-shadow: var(--depth-tilt); }
 
-/* Touch screens get no tilt (there is no pointer to follow). */
+/* Agent graph (components/trace/AgentGraph.tsx): a tilted 3D platform with the nodes standing on it.
+   usePointerVars() writes --px / --py (-0.5 … 0.5) on .graph-stage; without them it rests at
+   rotateX(24deg) rotateY(-8deg). Nodes rise by --z: 40px when active, 16px when done. */
+.graph-stage { perspective: 900px; }
+.graph-3d {
+  transform-style: preserve-3d;
+  transform: rotateX(calc(24deg - var(--py, 0) * 14deg)) rotateY(calc(var(--px, -0.4) * 20deg));
+  transition: transform 0.2s ease-out;
+}
+.graph-floor { transform: translateZ(-24px); }
+.graph-node {
+  transform: translateZ(var(--z, 0px));
+  transition: transform 0.3s ease-out, box-shadow 0.3s, background-color 0.3s, border-color 0.3s;
+}
+
+/* Touch screens get no tilt (there is no pointer to follow), and a flat agent graph. */
 @media (hover: none), (pointer: coarse) {
   .tilt { transform: none; }
   .tilt::after { display: none; }
+  .graph-3d, .graph-floor, .graph-node { transform: none; }
 }
 
 /* ---------------------------------------------------------------- markdown
@@ -230,5 +247,6 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .tilt { transform: none !important; }
+  .graph-3d, .graph-floor, .graph-node { transform: none !important; }
   .lift:hover, .lift:focus-visible { transform: none; }
 }

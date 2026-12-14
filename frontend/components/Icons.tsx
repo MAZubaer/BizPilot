@@ -61,7 +61,9 @@ export const SearchIcon = (p: Props) => (
     <path d="M16 16l4.5 4.5" />
   </Svg>
 );
-export const DownloadIcon = (p: Props) => <Svg {...p}><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Svg>;
+export const PlayIcon = (p: Props) => <Svg {...p}><path d="M7 5l12 7-12 7V5z" fill="currentColor" /></Svg>;
+export const StopIcon = (p: Props) => <Svg {...p}><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" /></Svg>;
+export const DownloadIcon =(p: Props) => <Svg {...p}><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Svg>;
 
 /** BizPilot's own mark: a hexagon with a hub and three spokes (an original design, not a company logo).
  *  `spin` turns it slowly around its vertical axis (3D, off under reduced motion). */
