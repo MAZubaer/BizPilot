@@ -25,6 +25,8 @@ export default function ApprovalCard({ approval, disabled, onDecide }: Props) {
 
   return (
     <section
+      id={`report-${approval.report_id}`} // the command palette's "Open pending report" scrolls here
+      tabIndex={-1}
       aria-labelledby={`${ids}-title`}
       className="overflow-hidden rounded-xl border border-border bg-surface"
     >

@@ -99,6 +99,7 @@
   --shadow-node-active: var(--depth-node-active);
 }
 
+@layer base {
 body {
   background: var(--bg);
   color: var(--text);
@@ -117,6 +118,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
+}
 
 /* ---------------------------------------------------------------- motion
    rise  : fade-up entrance; stagger with style="--i: 2" (70 ms per step)
@@ -129,6 +131,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
    tilt  : 3D card tilt; useTilt() writes --rx, --ry, --gx, --gy on the element
    All of it is switched off under prefers-reduced-motion (bottom of this file). */
 
+@layer components {
 @keyframes bp-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
 @keyframes bp-pop { from { opacity: 0; transform: scale(0.96) translateY(-8px); } to { opacity: 1; transform: none; } }
 @keyframes bp-pop-badge { 0% { opacity: 0; transform: scale(0.6); } 70% { transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
@@ -140,6 +143,8 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
 @keyframes bp-flow-y { to { background-position: 0 12px; } }
 @keyframes bp-spin { to { transform: rotateY(360deg); } }
 @keyframes bp-drift { to { background-position: 0 48px, 0 0; } }
+@keyframes bp-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes bp-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .anim-rise { animation: bp-rise 0.6s ease-out both; animation-delay: calc(var(--i, 0) * 70ms); }
 .anim-pop { animation: bp-pop 0.22s ease-out both; }
@@ -147,6 +152,9 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
 .anim-pulse { animation: bp-pulse 1.8s ease-in-out infinite; }
 .anim-spin { animation: bp-spin 9s linear infinite; transform-style: preserve-3d; }
 .anim-drift { animation: bp-drift 4s linear infinite; }
+/* grow: a chart column rising from its base; fill: a progress bar filling from the left (~1.2 s) */
+.anim-grow { transform-origin: bottom; animation: bp-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 80ms); }
+.anim-fill { transform-origin: left; animation: bp-fill 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .flow-x {
   background: repeating-linear-gradient(to right, var(--cyan) 0 6px, transparent 6px 12px) !important;
   animation: bp-flow-x 0.45s linear infinite;
@@ -211,6 +219,7 @@ h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0
 .md th, .md td { padding: 0.6rem 0.75rem; white-space: nowrap; }
 .md tbody tr { border-top: 1px solid var(--border); transition: background 0.2s; }
 .md tbody tr:hover { background: var(--row-hover); }
+}
 
 /* ---------------------------------------------------------------- reduced motion */
 @media (prefers-reduced-motion: reduce) {

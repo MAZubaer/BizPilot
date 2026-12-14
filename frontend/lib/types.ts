@@ -63,3 +63,32 @@ export type ChatMessage = {
   traces: TraceRow[];
   pending: boolean; // still streaming
 };
+
+// GET /api/kpis (backend/app/kpis.py): home-screen numbers, computed from the data without an LLM.
+export type Money = { bdt: number; crore: number; text: string };
+
+export type Kpis = {
+  as_of_date: string; // "2026-11-30"
+  data_period: { first_month: string; last_month: string; months: number };
+  revenue: Record<"previous" | "current", Money & { label: string; from_month: string; to_month: string }>;
+  target_misses: {
+    quarter: string; // "2026-Q3"
+    months: string[];
+    pairs: number;
+    missed: { division: string; region: string; attainment_pct: number; revenue: Money; target: Money; shortfall: Money }[];
+  };
+  fastest_growth: {
+    division: string;
+    monthly_growth_pct: number;
+    from_month: string;
+    to_month: string;
+    by_division: Record<string, number>;
+    falling_product: { product: string; change_pct: number; from_month: string; to_month: string };
+  };
+  policy_breaches: { count: number; rules: { rule: string; name: string; ids: number[] }[] };
+  revenue_by_region: { from_month: string; to_month: string; rows: ({ division: string; region: string } & Money)[] };
+  agents: {
+    team: { id: string; name: string; role: string; model: string; chain: { provider: string; model: string }[] }[];
+    providers: string[];
+  };
+};

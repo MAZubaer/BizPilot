@@ -1,0 +1,307 @@
+{
+ "as_of_date": "2026-11-30",
+ "data_period": {
+  "first_month": "2025-01",
+  "last_month": "2026-11",
+  "months": 23
+ },
+ "revenue": {
+  "previous": {
+   "label": "2025",
+   "from_month": "2025-01",
+   "to_month": "2025-12",
+   "bdt": 10446565520,
+   "crore": 1044.66,
+   "text": "1044.66 crore (10,446,565,520 BDT)"
+  },
+  "current": {
+   "label": "Jan - Nov 2026",
+   "from_month": "2026-01",
+   "to_month": "2026-11",
+   "bdt": 10241298668,
+   "crore": 1024.13,
+   "text": "1024.13 crore (10,241,298,668 BDT)"
+  }
+ },
+ "target_misses": {
+  "quarter": "2026-Q3",
+  "months": [
+   "2026-07",
+   "2026-08",
+   "2026-09"
+  ],
+  "pairs": 12,
+  "missed": [
+   {
+    "division": "Building Materials",
+    "region": "Khulna",
+    "attainment_pct": 82.01,
+    "revenue": {
+     "bdt": 184189167,
+     "crore": 18.42,
+     "text": "18.42 crore (184,189,167 BDT)"
+    },
+    "target": {
+     "bdt": 224600000,
+     "crore": 22.46,
+     "text": "22.46 crore (224,600,000 BDT)"
+    },
+    "shortfall": {
+     "bdt": 40410833,
+     "crore": 4.04,
+     "text": "4.04 crore (40,410,833 BDT)"
+    }
+   }
+  ]
+ },
+ "fastest_growth": {
+  "division": "Consumer Goods",
+  "monthly_growth_pct": 1.49,
+  "from_month": "2025-01",
+  "to_month": "2026-11",
+  "by_division": {
+   "Building Materials": 0.13,
+   "Consumer Goods": 1.49,
+   "Textiles": -0.32
+  },
+  "falling_product": {
+   "product": "Tiles",
+   "change_pct": -12.17,
+   "from_month": "2026-06",
+   "to_month": "2026-11"
+  }
+ },
+ "policy_breaches": {
+  "count": 5,
+  "rules": [
+   {
+    "rule": "3.1",
+    "name": "Approval level",
+    "ids": [
+     61,
+     113,
+     169
+    ]
+   },
+   {
+    "rule": "4.1",
+    "name": "Three quotations",
+    "ids": [
+     81,
+     152
+    ]
+   }
+  ]
+ },
+ "revenue_by_region": {
+  "from_month": "2025-01",
+  "to_month": "2026-11",
+  "rows": [
+   {
+    "division": "Building Materials",
+    "region": "Dhaka",
+    "bdt": 3191724979,
+    "crore": 319.17,
+    "text": "319.17 crore (3,191,724,979 BDT)"
+   },
+   {
+    "division": "Building Materials",
+    "region": "Chattogram",
+    "bdt": 2273233543,
+    "crore": 227.32,
+    "text": "227.32 crore (2,273,233,543 BDT)"
+   },
+   {
+    "division": "Building Materials",
+    "region": "Khulna",
+    "bdt": 1648617603,
+    "crore": 164.86,
+    "text": "164.86 crore (1,648,617,603 BDT)"
+   },
+   {
+    "division": "Building Materials",
+    "region": "Sylhet",
+    "bdt": 1266611368,
+    "crore": 126.66,
+    "text": "126.66 crore (1,266,611,368 BDT)"
+   },
+   {
+    "division": "Consumer Goods",
+    "region": "Dhaka",
+    "bdt": 2119577935,
+    "crore": 211.96,
+    "text": "211.96 crore (2,119,577,935 BDT)"
+   },
+   {
+    "division": "Consumer Goods",
+    "region": "Chattogram",
+    "bdt": 1530340069,
+    "crore": 153.03,
+    "text": "153.03 crore (1,530,340,069 BDT)"
+   },
+   {
+    "division": "Consumer Goods",
+    "region": "Khulna",
+    "bdt": 1178673342,
+    "crore": 117.87,
+    "text": "117.87 crore (1,178,673,342 BDT)"
+   },
+   {
+    "division": "Consumer Goods",
+    "region": "Sylhet",
+    "bdt": 1063234990,
+    "crore": 106.32,
+    "text": "106.32 crore (1,063,234,990 BDT)"
+   },
+   {
+    "division": "Textiles",
+    "region": "Chattogram",
+    "bdt": 2576326639,
+    "crore": 257.63,
+    "text": "257.63 crore (2,576,326,639 BDT)"
+   },
+   {
+    "division": "Textiles",
+    "region": "Dhaka",
+    "bdt": 2042132077,
+    "crore": 204.21,
+    "text": "204.21 crore (2,042,132,077 BDT)"
+   },
+   {
+    "division": "Textiles",
+    "region": "Khulna",
+    "bdt": 1027175425,
+    "crore": 102.72,
+    "text": "102.72 crore (1,027,175,425 BDT)"
+   },
+   {
+    "division": "Textiles",
+    "region": "Sylhet",
+    "bdt": 770216218,
+    "crore": 77.02,
+    "text": "77.02 crore (770,216,218 BDT)"
+   }
+  ]
+ },
+ "agents": {
+  "team": [
+   {
+    "id": "supervisor",
+    "name": "Supervisor",
+    "role": "Plans each request",
+    "model": "gpt-oss-20b",
+    "chain": [
+     {
+      "provider": "groq",
+      "model": "gpt-oss-20b"
+     },
+     {
+      "provider": "groq",
+      "model": "qwen3.8-27b"
+     },
+     {
+      "provider": "groq",
+      "model": "gpt-oss-120b"
+     },
+     {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite"
+     },
+     {
+      "provider": "cloudflare",
+      "model": "gpt-oss-120b"
+     }
+    ]
+   },
+   {
+    "id": "data",
+    "name": "Data agent",
+    "role": "SQL, analysis, charts",
+    "model": "gpt-oss-120b",
+    "chain": [
+     {
+      "provider": "groq",
+      "model": "gpt-oss-120b"
+     },
+     {
+      "provider": "groq",
+      "model": "qwen3.8-27b"
+     },
+     {
+      "provider": "groq",
+      "model": "gpt-oss-20b"
+     },
+     {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite"
+     },
+     {
+      "provider": "cloudflare",
+      "model": "gpt-oss-120b"
+     }
+    ]
+   },
+   {
+    "id": "doc",
+    "name": "Doc agent",
+    "role": "Policy search, citations",
+    "model": "gpt-oss-20b",
+    "chain": [
+     {
+      "provider": "groq",
+      "model": "gpt-oss-20b"
+     },
+     {
+      "provider": "groq",
+      "model": "qwen3.8-27b"
+     },
+     {
+      "provider": "groq",
+      "model": "gpt-oss-120b"
+     },
+     {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite"
+     },
+     {
+      "provider": "cloudflare",
+      "model": "gpt-oss-120b"
+     }
+    ]
+   },
+   {
+    "id": "report",
+    "name": "Report agent",
+    "role": "Drafts for approval",
+    "model": "gpt-oss-120b",
+    "chain": [
+     {
+      "provider": "groq",
+      "model": "gpt-oss-120b"
+     },
+     {
+      "provider": "groq",
+      "model": "qwen3.8-27b"
+     },
+     {
+      "provider": "groq",
+      "model": "gpt-oss-20b"
+     },
+     {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite"
+     },
+     {
+      "provider": "cloudflare",
+      "model": "gpt-oss-120b"
+     }
+    ]
+   }
+  ],
+  "providers": [
+   "groq",
+   "gemini",
+   "cloudflare"
+  ]
+ }
+}

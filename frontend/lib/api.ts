@@ -2,7 +2,7 @@
 // forwards them to port 8000 (next.config.ts); on Vercel the vercel.json rewrite does.
 
 import { readChatEvents } from "./sse";
-import type { ChatEvent, TraceRow } from "./types";
+import type { ChatEvent, Kpis, TraceRow } from "./types";
 
 /** An error whose message is safe to show to the user as is. */
 export class FriendlyError extends Error {}
@@ -88,4 +88,11 @@ export async function getTraces(requestId: string): Promise<TraceRow[]> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body = await res.json();
   return Array.isArray(body.traces) ? body.traces : [];
+}
+
+/** Home-screen numbers (no LLM on the server; cached there, so this is cheap). */
+export async function getKpis(): Promise<Kpis> {
+  const res = await fetch("/api/kpis", { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as Kpis;
 }

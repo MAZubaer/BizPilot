@@ -1,36 +1,18 @@
 "use client";
 
-// Light / dark switch. The theme lives on <html data-theme> (set before paint by layout.tsx)
-// and is saved in localStorage when possible.
+// Light / dark switch (lib/theme.ts keeps the theme on <html data-theme> and in localStorage).
 
-import { useState } from "react";
+import { toggleTheme, useTheme } from "@/lib/theme";
 import { MoonIcon, SunIcon } from "./Icons";
 
-type Theme = "light" | "dark";
-
 export default function ThemeToggle() {
-  // Browser-only component (inside the app shell), so the document is available here.
-  const [theme, setTheme] = useState<Theme>(() =>
-    document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark",   // dark is the default
-  );
-
-  function toggle() {
-    const next: Theme = theme === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", next);
-    try {
-      localStorage.setItem("bizpilot.theme", next);
-    } catch {
-      // not saved; the theme still changes for this page
-    }
-    setTheme(next);
-  }
-
+  const theme = useTheme();
   return (
     <button
       type="button"
-      onClick={toggle}
+      onClick={toggleTheme}
       aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-      className="rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg"
+      className="lift flex h-11 w-11 items-center justify-center rounded-btn border border-border bg-panel text-text"
     >
       {theme === "dark" ? <SunIcon /> : <MoonIcon />}
     </button>

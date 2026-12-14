@@ -51,3 +51,28 @@ export function labelFor(key: string): string {
   const unit = isMoneyKey(key) ? " (BDT)" : isPercentKey(key) ? " (%)" : "";
   return words.charAt(0).toUpperCase() + words.slice(1) + unit;
 }
+
+/** Crore with Indian grouping and fixed decimals: 1044.66 -> "1,044.66", 257.6 -> "257.60". */
+export function formatCrore(crore: number, digits = 2): string {
+  return crore.toLocaleString("en-IN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2025-01" -> "Jan 2025". */
+export function monthLabel(month: string): string {
+  const [year, m] = month.split("-");
+  return `${MONTHS[Number(m) - 1] ?? m} ${year}`;
+}
+
+/** "2026-11-30" -> "30 NOV 2026". */
+export function asOfLabel(isoDate: string): string {
+  const [year, m, day] = isoDate.split("-");
+  return `${Number(day)} ${(MONTHS[Number(m) - 1] ?? m).toUpperCase()} ${year}`;
+}
+
+/** "-12.17" -> "−12.17%" with a real minus sign; "+1.49%" for growth. */
+export function signedPct(value: number, digits = 2): string {
+  const text = Math.abs(value).toFixed(digits);
+  return `${value < 0 ? "\u2212" : "+"}${text}%`;
+}

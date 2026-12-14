@@ -39,3 +39,8 @@ next-env.d.ts
 # Eval scratch output (discovery runs, dry runs); final results stay tracked
 backend/eval/discovery*
 backend/eval/dry_run*
+
+# Playwright screenshots (npm run screenshots) and its reports
+frontend/screenshots/
+frontend/test-results/
+frontend/playwright-report/

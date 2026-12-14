@@ -55,14 +55,28 @@ export const TableIcon = (p: Props) => (
   </Svg>
 );
 
-/** BizPilot's own mark: a simple compass needle in a rounded square (not a real company's logo). */
-export function LogoMark({ className = "h-8 w-8" }: Props) {
-  return (
-    <svg className={className} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      <rect width="32" height="32" rx="8" fill="var(--accent)" />
-      <path d="M16 6l4.5 10L16 26l-4.5-10z" fill="var(--on-accent)" opacity="0.95" />
-      <path d="M16 6l4.5 10h-9z" fill="var(--on-accent)" />
-      <circle cx="16" cy="16" r="1.6" fill="var(--accent)" />
+export const SearchIcon = (p: Props) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="M16 16l4.5 4.5" />
+  </Svg>
+);
+export const DownloadIcon = (p: Props) => <Svg {...p}><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></Svg>;
+
+/** BizPilot's own mark: a hexagon with a hub and three spokes (an original design, not a company logo).
+ *  `spin` turns it slowly around its vertical axis (3D, off under reduced motion). */
+export function HexLogo({ className = "h-8 w-8", spin = false }: Props & { spin?: boolean }) {
+  const mark = (
+    <svg className={className} viewBox="0 0 28 28" fill="none" aria-hidden="true" focusable="false">
+      <path d="M14 2l11 6.5v11L14 26 3 19.5v-11L14 2z" stroke="var(--cyan)" strokeWidth="1.6" />
+      <circle cx="14" cy="14" r="3.2" fill="var(--cyan)" />
+      <path d="M14 10.8V5.5M16.8 15.6l4.6 2.6M11.2 15.6l-4.6 2.6" stroke="var(--cyan)" strokeWidth="1.4" />
     </svg>
+  );
+  if (!spin) return mark;
+  return (
+    <span className="inline-flex [perspective:200px]">
+      <span className="anim-spin inline-flex">{mark}</span>
+    </span>
   );
 }
