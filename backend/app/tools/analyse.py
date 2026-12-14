@@ -17,7 +17,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, ValidationError
 
 from app import config
-from app.tools.common import ToolError, llm_view, to_records
+from app.tools.common import ToolError, bdt_text, llm_view, to_records
 from app.tools.sql_tools import run_select
 
 SALES_VIEW_SQL = """
@@ -150,8 +150,9 @@ def _label(row, group_by: list[str]) -> str:
     return " / ".join(str(row[g]) for g in group_by) if group_by else "total"
 
 
-def _crore(x: float) -> str:
-    return f"BDT {x / 1e7:,.2f} crore"
+def _amount(x: float, metric: str) -> str:
+    """Money metrics (..._bdt) in the ready-to-copy BDT forms, other metrics with plain commas."""
+    return bdt_text(x) if metric.endswith("_bdt") else f"{x:,.0f}"
 
 
 # ----------------------------------------------------------------------------- operations
@@ -159,9 +160,9 @@ def _crore(x: float) -> str:
 def op_sum(df, req):
     table = _total(df, req.group_by, req.metric).sort_values(req.metric, ascending=False)
     top = table.iloc[0]
-    summary = f"Total {req.metric}: {table[req.metric].sum():,.0f}"
+    summary = f"Total {req.metric}: {_amount(table[req.metric].sum(), req.metric)}"
     if req.group_by:
-        summary += f"; largest: {_label(top, req.group_by)} ({top[req.metric]:,.0f})"
+        summary += f"; largest: {_label(top, req.group_by)} ({_amount(top[req.metric], req.metric)})"
     return table.reset_index(drop=True), summary + "."
 
 
@@ -169,7 +170,8 @@ def op_mean(df, req):
     table = _total(df, req.group_by, req.metric, "mean").sort_values(req.metric, ascending=False)
     table[req.metric] = table[req.metric].round(2)
     top = table.iloc[0]
-    return table.reset_index(drop=True), f"Highest mean {req.metric}: {_label(top, req.group_by)} ({top[req.metric]:,.2f})."
+    value = _amount(top[req.metric], req.metric) if req.metric.endswith("_bdt") else f"{top[req.metric]:,.2f}"
+    return table.reset_index(drop=True), f"Highest mean {req.metric}: {_label(top, req.group_by)} ({value})."
 
 
 def op_rank(df, req):
@@ -178,7 +180,8 @@ def op_rank(df, req):
     table = _total(df, req.group_by, req.metric).sort_values(req.metric, ascending=False)
     table.insert(0, "rank", range(1, len(table) + 1))
     top = table.iloc[0]
-    return table.reset_index(drop=True), f"Rank 1 by {req.metric}: {_label(top, req.group_by)} ({top[req.metric]:,.0f})."
+    return table.reset_index(drop=True), (f"Rank 1 by {req.metric}: {_label(top, req.group_by)} "
+                                          f"({_amount(top[req.metric], req.metric)}).")
 
 
 def op_growth_pct(df, req):
@@ -212,29 +215,33 @@ def op_trend(df, req):
         table.columns.name = None
     else:
         table = monthly[["month", req.metric]]
-    parts = [_series_summary(str(col), table["month"], table[col]) for col in table.columns[1:]]
+    parts = [_series_summary(str(col), table["month"], table[col], req.metric) for col in table.columns[1:]]
     summary = f"{req.metric} trend {req.from_month} -> {req.to_month}: " + "; ".join(parts) + "."
     return table, summary
 
 
-def _series_summary(name: str, months: pd.Series, values: pd.Series) -> str:
+def _series_summary(name: str, months: pd.Series, values: pd.Series, metric: str) -> str:
     """Total, first-to-last change, average monthly growth, peak and lowest month of one series.
     A series whose peak is far above its median month is flagged as seasonal: there the log-linear
-    'avg %/month' is pulled around by the peak, and first-to-last is the better measure."""
+    'avg %/month' is pulled around by the peak, and first-to-last is the better measure. A seasonal
+    series also lists EVERY month that far above the median (e.g. two Eid months), highest first."""
     s = values.to_numpy(dtype=float)
     peak, low = int(s.argmax()), int(s.argmin())
-    text = f"{name}: total {s.sum():,.0f}"
+    text = f"{name}: total {_amount(s.sum(), metric)}"
     if s[0]:
         text += f", first-to-last {(s[-1] / s[0] - 1) * 100:+.2f}%"
     if len(s) > 2 and (s > 0).all():  # average monthly growth from a log-linear fit
         slope = np.polyfit(np.arange(len(s)), np.log(s), 1)[0]
         text += f", avg {(math.exp(slope) - 1) * 100:+.2f}%/month"
-    text += f", peak {months.iloc[peak]} ({s[peak]:,.0f}), lowest {months.iloc[low]} ({s[low]:,.0f})"
+    text += (f", peak {months.iloc[peak]} ({_amount(s[peak], metric)}), "
+             f"lowest {months.iloc[low]} ({_amount(s[low], metric)})")
     median = float(np.median(s))
     peak_above_median = (s[peak] / median - 1) * 100 if median > 0 else 0.0
     if peak_above_median > config.TREND_SEASONAL_PEAK_PCT:
-        text += (f". SEASONAL: the peak is {peak_above_median:.0f}% above the median month, so avg %/month "
-                 "is distorted; report the first-to-last change instead")
+        high = [i for i in np.argsort(-s) if s[i] > median * (1 + config.TREND_SEASONAL_PEAK_PCT / 100)]
+        text += (f". SEASONAL: peak months (more than {config.TREND_SEASONAL_PEAK_PCT:.0f}% above the median "
+                 f"month): {', '.join(str(months.iloc[i]) for i in high)}. The peak is {peak_above_median:.0f}% "
+                 "above the median month, so avg %/month is distorted; report the first-to-last change instead")
     return text
 
 
@@ -248,10 +255,11 @@ def _attainment(table: pd.DataFrame, metric: str) -> pd.DataFrame:
     return table.sort_values("attainment_pct").reset_index(drop=True)
 
 
-def _vs_target(row, keys: list[str]) -> str:
-    status = (f"{row.shortfall_pct:.2f}% short, {_crore(-row.gap_bdt)} below target" if not row.met_target
+def _vs_target(row, keys: list[str], metric: str) -> str:
+    status = (f"{row.shortfall_pct:.2f}% short, {bdt_text(-row.gap_bdt)} below target" if not row.met_target
               else "met target")
-    return f"{_label(row, keys)} at {row.attainment_pct:.2f}% ({status})"
+    return (f"{_label(row, keys)} at {row.attainment_pct:.2f}% of target (revenue {bdt_text(row[metric])}, "
+            f"target {bdt_text(row.target_bdt)}; {status})")
 
 
 def op_compare_to_target(df, req):
@@ -282,12 +290,12 @@ def op_compare_to_target(df, req):
         parts.append(f"All {len(table)} pairs met their target.")
     else:  # every pair below 100% first
         parts.append(f"{len(missed)} of {len(table)} pairs below target: "
-                     + "; ".join(_vs_target(r, TARGET_PAIR) for _, r in missed.iterrows()) + ".")
+                     + "; ".join(_vs_target(r, TARGET_PAIR, req.metric) for _, r in missed.iterrows()) + ".")
         if len(missed) < len(table):
             parts.append(f"The other {len(table) - len(missed)} pairs met target.")
     if "region" in req.group_by and "division" not in req.group_by:
         regions = _attainment(table.groupby("region", as_index=False)[sums].sum(), req.metric)
-        parts.append("Region totals: " + "; ".join(_vs_target(r, ["region"]) for _, r in regions.iterrows()) + ".")
+        parts.append("Region totals: " + "; ".join(_vs_target(r, ["region"], req.metric) for _, r in regions.iterrows()) + ".")
     return table, " ".join(parts)
 
 

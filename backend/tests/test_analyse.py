@@ -6,7 +6,7 @@ import pytest
 
 from app import config
 from app.tools.analyse import analyse
-from app.tools.common import ToolError
+from app.tools.common import ToolError, indian_digits
 from app.tools.sql_tools import sql_query
 
 
@@ -52,10 +52,12 @@ def test_compare_to_target_always_uses_division_and_region(group_by):
     summary = result["summary"]
     # The one pair below 100% comes first, in the table and in the summary.
     assert (result["table"][0]["division"], result["table"][0]["region"]) == ("Building Materials", "Khulna")
-    assert "1 of 12 pairs below target: Building Materials / Khulna at 82.01% (17.99% short" in summary
+    assert ("1 of 12 pairs below target: Building Materials / Khulna at 82.01% of target (revenue "
+            "18,41,89,167 BDT = 18.42 crore, target 22,46,00,000 BDT = 22.46 crore; 17.99% short, "
+            "4,04,10,833 BDT = 4.04 crore below target)") in summary   # ready-made BDT forms
     assert ("replaced by division and region" in summary) == bool(group_by)
     # Region totals only when grouped by region.
-    assert ("Region totals: Khulna at 94.20%" in summary) == (group_by == ["region"])
+    assert ("Region totals: Khulna at 94.20% of target" in summary) == (group_by == ["region"])
 
 
 @pytest.mark.parametrize("operation", ["trend", "growth_pct"])
@@ -175,8 +177,39 @@ def test_trend_summary_has_total_peak_low_and_flags_seasonal_series(truth):
     monthly = {m: v for m, v in truth["P2_textiles_eid_peaks"]["monthly_revenue_bdt"].items()
                if m.startswith("2026")}
     peak, low = max(monthly, key=monthly.get), min(monthly, key=monthly.get)
-    assert f"total {sum(monthly.values()):,}" in textiles                  # 3,137,323,328
+    total = sum(monthly.values())
+    assert f"total {indian_digits(total)} BDT = {total / 1e7:.2f} crore" in textiles   # 3,13,73,23,328 BDT = 313.73 crore
     assert f"peak {peak} (" in textiles and f"lowest {low} (" in textiles and "first-to-last +1.30%" in textiles
     assert "SEASONAL" in textiles and "report the first-to-last change" in textiles   # Eid peaks
+    # Every month far above the median is listed, highest first: both Eid months, not just the top one.
+    top2 = truth["P2_textiles_eid_peaks"]["top_2_months_by_year"]["2026"]
+    top2 = sorted(top2, key=monthly.get, reverse=True)
+    assert f"peak months (more than 25% above the median month): {top2[0]}, {top2[1]}." in textiles
     steady = analyse({"operation": "trend", "filters": {"division": "Consumer Goods"}})["summary"]
     assert "avg +1.49%/month" in steady and "SEASONAL" not in steady
+
+
+# ----------------------------------------------------------------------------- ready-made BDT forms
+
+@pytest.mark.parametrize("value, text", [
+    (184_189_167, "18,41,89,167 BDT = 18.42 crore"), (2_576_326_639, "2,57,63,26,639 BDT = 257.63 crore"),
+    (685_000, "6,85,000 BDT = 6.85 lakh"), (45_000, "45,000 BDT"), (999, "999 BDT"),
+    (-40_410_833, "-4,04,10,833 BDT = -4.04 crore"), (10_000_000, "1,00,00,000 BDT = 1.00 crore")])
+def test_bdt_text_gives_indian_digits_and_crore_or_lakh(value, text):
+    from app.tools.common import bdt_text
+    assert bdt_text(value) == text
+
+
+def test_money_summaries_have_bdt_forms_but_unit_summaries_do_not():
+    money = analyse({"operation": "rank", "group_by": ["region"]})["summary"]
+    assert "BDT = " in money and "crore" in money
+    units = analyse({"operation": "rank", "group_by": ["region"], "metric": "units_sold"})["summary"]
+    assert "BDT" not in units and "crore" not in units
+
+
+def test_sql_summary_gives_bdt_forms_for_money_columns():
+    view = sql_query("SELECT region_id, SUM(revenue_bdt) AS revenue_bdt, SUM(units_sold) AS units "
+                     "FROM sales GROUP BY region_id")["llm_view"]
+    as_bdt = view["summary"]["revenue_bdt"]["as_bdt"]
+    assert set(as_bdt) == {"min", "max", "sum"} and as_bdt["sum"].endswith(" crore")
+    assert "as_bdt" not in view["summary"]["units"]

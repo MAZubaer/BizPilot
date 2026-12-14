@@ -6,7 +6,9 @@ the precision the answer shows ("12%" matches 12.17, "4.04 crore" matches 40,410
 Bangladeshi forms of a number are the same number: "6,85,000" (Indian commas), "6.85 lakh" / "lac"
 and "257.6 crore" / "crores" all match 685,000 and 2,576,326,639 within that rounding.
 Dates (2026-07), quarters (Q3), years (2026), time spans ("last 6 months") and list
-markers ("1.") are not checked.
+markers ("1.") are not checked. Special hyphens and dashes (e.g. a non-breaking hyphen in a
+date) count as "-", so such dates are skipped too. A number with broken comma grouping ("4,24,76,5,678",
+neither Indian nor Western) is never verified, even if its digits match.
 """
 
 import re
@@ -16,15 +18,24 @@ SCALES = {"crore": 1e7, "crores": 1e7, "cr": 1e7, "lakh": 1e5, "lakhs": 1e5, "la
 _SKIP_RE = re.compile(r"\b\d{4}-(?:\d{2}(?:-\d{2})?|Q[1-4])\b|\bQ[1-4]\b|^\s*\d+[.)]\s"
                       r"|\b\d{1,2}\s+(?:months?|quarters?|years?|weeks?|days?)\b"
                       r"|\b(?:sections?|steps?)\s+\d+(?:\.\d+)*[a-z]?\b", re.I | re.M)  # labels, not data
+# Hyphen, non-breaking hyphen, figure dash, en dash, em dash, horizontal bar -> "-".
+_DASHES = str.maketrans({c: "-" for c in "\u2010\u2011\u2012\u2013\u2014\u2015"})
+# Comma grouping: Western 2,576,326,639 or Indian 2,57,63,26,639 (groups of 2, then a last group of 3).
+_GROUPING_RE = re.compile(r"\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}")
 _NUMBER_RE = re.compile(
     r"(?<![\w.])([-−]?\d(?:[\d,]*\d)?(?:\.\d+)?)(\s*%|\s*(?:crores?|cr|lakhs?|lacs?|million|mn|billion|bn)\b)?",
     re.I)
 
 
+def normalise_dashes(text: str) -> str:
+    """Special hyphens and dashes as "-" (models often write dates as 2026\u201107)."""
+    return text.translate(_DASHES)
+
+
 def extract_numbers(text: str) -> list[dict]:
     """Numbers in a text with their scale applied: '4.04 crore' -> 40,400,000."""
     found = []
-    for match in _NUMBER_RE.finditer(_SKIP_RE.sub(" ", text)):
+    for match in _NUMBER_RE.finditer(_SKIP_RE.sub(" ", normalise_dashes(text))):
         raw, unit = match.group(1), (match.group(2) or "").strip().lower()
         digits = raw.replace(",", "").replace("−", "-")
         try:
@@ -35,8 +46,10 @@ def extract_numbers(text: str) -> list[dict]:
         if not unit and decimals == 0 and "," not in raw and 1900 <= value <= 2100:
             continue  # a year
         scale = SCALES.get(unit, 1.0)
+        whole = raw.lstrip("-−").split(".")[0]
         found.append({"text": match.group(0).strip(), "value": value * scale,
-                      "is_percent": unit == "%", "tolerance": 0.5 * 10 ** -decimals * scale})
+                      "is_percent": unit == "%", "tolerance": 0.5 * 10 ** -decimals * scale,
+                      "bad_grouping": "," in whole and not _GROUPING_RE.fullmatch(whole)})
     return found
 
 
@@ -71,7 +84,8 @@ def check_numbers(answer: str, results: dict) -> list[dict]:
         target = abs(number["value"])
         # Half a unit of the last digit shown (+ a hair for float error: 12.4 lakh vs 12,35,000).
         tolerance = max(number["tolerance"] * (1 + 1e-9), 1e-9 * max(target, 1.0))
-        source = next((src for value, src in pool if abs(abs(value) - target) <= tolerance), None)
+        source = None if number["bad_grouping"] else next(
+            (src for value, src in pool if abs(abs(value) - target) <= tolerance), None)
         checked.append({"text": number["text"], "value": round(number["value"], 4),
                         "verified": source is not None, "source": source})
     return checked

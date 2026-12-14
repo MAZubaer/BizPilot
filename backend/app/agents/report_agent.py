@@ -1,8 +1,8 @@
 """Report agent and final answer: LLM text written ONLY from the step results.
 
 write_report(): a one-page Markdown management report ("report" role: gpt-oss-120b, temperature
-0.4). The same guardrails as the agents: every number must come from a tool result of some step,
-every citation from a retrieved section. One repair turn if not; anything still unverified is
+0.4). The same guardrails as the agents: every number must come from a tool result of some step
+(or the request), every citation from a retrieved section. One repair turn if not; anything still unverified is
 returned so the UI can flag it.
 
 final_answer(): one LLM call ("final" role) that combines several steps (and the report status)
@@ -51,7 +51,7 @@ def write_report(request: str, steps: list[dict]) -> dict:
                 "repair": None, "usage": llm.usage_summary(llm.records_as_dicts(e.calls)), "error": str(e)}
     calls += llm.records_as_dicts(response.calls)
     markdown = response.message.text.strip()
-    numbers, citations = check_text(markdown, steps)
+    numbers, citations = check_text(markdown, steps, request)
     repair = None
     if numbers or citations:   # one repair turn
         repair = {"draft": markdown, "flagged_numbers": numbers, "flagged_citations": citations}
@@ -61,7 +61,7 @@ def write_report(request: str, steps: list[dict]) -> dict:
             calls += llm.records_as_dicts(response.calls)
             if response.message.text.strip():
                 markdown = response.message.text.strip()
-                numbers, citations = check_text(markdown, steps)
+                numbers, citations = check_text(markdown, steps, request)
         except llm.LLMUnavailableError as e:   # keep the first draft
             calls += llm.records_as_dicts(e.calls)
     return {"title": report_title(markdown, request), "markdown": markdown,
@@ -94,10 +94,10 @@ def final_answer(request: str, steps: list[dict], report: dict | None) -> dict:
         # Still useful: the step answers themselves, joined.
         text = " ".join(s["answer_text"] for s in steps if s["ok"]) or \
             "Sorry, the AI service is busy or unavailable right now. Please try again in a minute."
-        numbers, citations = check_text(text, steps)
+        numbers, citations = check_text(text, steps, request)
         return {"answer_text": text, "unverified_numbers": numbers, "unverified_citations": citations,
                 "usage": llm.usage_summary(llm.records_as_dicts(e.calls)), "error": str(e)}
     text = keep_not_checked(response.message.text.strip(), steps)
-    numbers, citations = check_text(text, steps)
+    numbers, citations = check_text(text, steps, request)
     return {"answer_text": text, "unverified_numbers": numbers, "unverified_citations": citations,
             "usage": llm.usage_summary(llm.records_as_dicts(response.calls)), "error": None}

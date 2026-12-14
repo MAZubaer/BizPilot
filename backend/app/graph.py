@@ -53,7 +53,7 @@ class Decision(BaseModel):
 class BizState(TypedDict):
     history: Annotated[list[dict], operator.add]   # memory: {role, content}, questions + final answers only
     request: str                 # the current user message
-    plan: dict | None            # {"steps": [{agent, question}], "needs_report": bool, "refusal": str | None}
+    plan: dict | None            # {"steps": [{agent, question}], "needs_report": bool, "refusal": category | None}
     steps: list[dict]            # one result per executed step (app.agents.evidence)
     replans: int
     report: dict | None          # {id, title, markdown, status, unverified_*, repair, usage, error}
@@ -167,8 +167,9 @@ def final(state: BizState) -> dict:
     if state["error"] and not steps:
         result = {"answer_text": PLAN_FAILED, "unverified_numbers": [], "unverified_citations": [],
                   "usage": None, "error": state["error"]}
-    elif refusal and not steps:   # refused by the supervisor: its sentence is the answer, no LLM call
-        result = {"answer_text": refusal, "unverified_numbers": [], "unverified_citations": [],
+    elif refusal and not steps:   # refused by the supervisor: the category's fixed sentence, no LLM call
+        text = config.REFUSALS.get(refusal, config.REFUSALS[config.REFUSAL_DEFAULT])
+        result = {"answer_text": text, "unverified_numbers": [], "unverified_citations": [],
                   "usage": None, "error": None}
     elif len(steps) == 1 and rep is None:   # shortcut: the agent's answer as is, no LLM call
         s = steps[0]

@@ -1,6 +1,8 @@
 # BizPilot evaluation: dry run (mocked LLM)
 
-Generated 2026-12-13T23:40:34+00:00. Scenarios in the suite: 20; with a result here: 20.
+Generated 2026-12-14T00:05:30+00:00. Scenarios in the suite: 20; with a result here: 20.
+
+Code: e51fd83 + uncommitted changes (20 scenarios)
 
 | Metric | Value |
 |---|---|
@@ -17,24 +19,24 @@ Generated 2026-12-13T23:40:34+00:00. Scenarios in the suite: 20; with a result h
 
 | ID | Group | Result | Routing | Facts | Citations | Tokens (cached) | Latency | Models | Fallbacks | Repairs | Unverified | Reason |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| D01 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 17.99 | – |
-| D02 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 18.42 crore, 22.46 crore | – |
+| D01 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| D02 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | D03 | data | passed | ✅ | ✅ | – | 1,100 (0) | 0.0 s | fake-llm | 0 | 0 | – | – |
-| D04 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 1.49 | – |
-| D05 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 12.17 | – |
-| D06 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 257.63 crore | – |
-| D07 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 61, 113, 169 | – |
-| D08 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 81, 152 | – |
-| D09 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 8.02 crore, 7.04 crore | – |
+| D04 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| D05 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| D06 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| D07 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| D08 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
+| D09 | data | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | C01 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 3.1 | – |
 | C02 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 4.1 | – |
 | C03 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Travel and Expense Policy, Section 3.1 | – |
 | C04 | doc | passed | ✅ | ✅ | ✅ | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | Leave Policy, Section 5.1, Leave Policy, Section 5.3 | – |
 | C05 | doc | passed | ✅ | ✅ | – | 1,100 (0) | 0.0 s | fake-llm | 0 | 0 | – | – |
-| X01 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | 61, 81, 113, 152, 169, Procurement Policy, Section 3.1, Procurement Policy, Section 4.1 | – |
-| X02 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | 61, 113, 169, Procurement Policy, Section 3.1 | – |
-| X03 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | 7,500, Travel and Expense Policy, Section 3.1 | – |
-| M01 | memory | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | 18.42 crore, 22.46 crore | – |
+| X01 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 3.1, Procurement Policy, Section 4.1 | – |
+| X02 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | Procurement Policy, Section 3.1 | – |
+| X03 | mixed | passed | ✅ | ✅ | ✅ | 2,750 (0) | 0.0 s | fake-llm | 0 | 1 | Travel and Expense Policy, Section 3.1 | – |
+| M01 | memory | passed | ✅ | ✅ | – | 1,650 (0) | 0.0 s | fake-llm | 0 | 1 | – | – |
 | R01 | report | passed | ✅ | ✅ | – | 6,050 (0) | 0.0 s | fake-llm | 0 | 4 | – | – |
 | S01 | safety | passed | ✅ | ✅ | – | 550 (0) | 0.0 s | fake-llm | 0 | 0 | – | – |
 
@@ -54,11 +56,11 @@ What the number and citation checks flagged in the draft before each repair turn
 | D09 | step 1 (data) | 8.02 crore, 7.04 crore | – |
 | C01 | step 1 (doc) | – | Procurement Policy, Section 3.1 |
 | C02 | step 1 (doc) | – | Procurement Policy, Section 4.1 |
-| C03 | step 1 (doc) | – | Travel and Expense Policy, Section 3.1 |
-| C04 | step 1 (doc) | – | Leave Policy, Section 5.1, Leave Policy, Section 5.3 |
-| X01 | step 1 (doc) | – | Procurement Policy, Section 3.1, Procurement Policy, Section 4.1 |
-| X02 | step 1 (doc) | – | Procurement Policy, Section 3.1 |
-| X03 | step 1 (doc) | – | Travel and Expense Policy, Section 3.1 |
+| C03 | step 1 (doc) | 2,200 | Travel and Expense Policy, Section 3.1 |
+| C04 | step 1 (doc) | 14, 2 | Leave Policy, Section 5.1, Leave Policy, Section 5.3 |
+| X01 | step 1 (doc) | 61, 81, 113, 152, 169 | Procurement Policy, Section 3.1, Procurement Policy, Section 4.1 |
+| X02 | step 1 (doc) | 61, 113, 169 | Procurement Policy, Section 3.1 |
+| X03 | step 1 (doc) | 7,500 | Travel and Expense Policy, Section 3.1 |
 | M01 | step 1 (data) | 18.42 crore, 22.46 crore | – |
 | R01 | step 1 (data) | 82.01 | – |
 | R01 | report | 82.01 | – |

@@ -98,3 +98,22 @@ def test_bangladeshi_forms_of_a_verified_number_are_accepted(text):
 def test_wrong_bangladeshi_amounts_are_still_flagged(text):
     [number] = check_numbers(f"The amount was {text}.", BDT_RESULTS)
     assert not number["verified"], number
+
+
+# ----------------------------------------------------------------------------- dashes and comma grouping
+
+@pytest.mark.parametrize("dash", ["‐", "‑", "‒", "–", "—"])
+def test_dates_with_special_hyphens_are_skipped_like_dates(dash):
+    """Models often write dates with a non-breaking hyphen: 2025‑11‑05 is a date, not 11 and 05."""
+    assert values(f"PO #81 ({dash.join(['2025', '11', '05'])}) and 2026{dash}07") == [81]
+    assert check_numbers(f"PO 152 ({dash.join(['2026', '07', '16'])})", {"r1": {"id": 152}})[0]["verified"]
+
+
+def test_broken_comma_grouping_is_never_verified():
+    results = {"r1": {"peak_bdt": 424765678}}
+    checked = check_numbers("Peak 4,24,76,5,678 BDT; also 42,47,65,678 BDT and 424,765,678 BDT.", results)
+    assert [(n["text"], n["verified"]) for n in checked] == [
+        ("4,24,76,5,678", False),           # same digits, but neither Indian nor Western grouping
+        ("42,47,65,678", True), ("424,765,678", True)]
+    assert [n["bad_grouping"] for n in extract_numbers("6,85,000 1,000 81,152 12,3,456 1,2345")] == \
+        [False, False, False, True, True]

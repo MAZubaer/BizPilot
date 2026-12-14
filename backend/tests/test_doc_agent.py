@@ -133,7 +133,8 @@ def test_repair_turn_fixes_citations_not_retrieved(agent):
     assert fake.seen[2]["tools"] is doc_agent.TOOLS                       # one more search allowed
     assert out["answer_text"] == GOOD and out["unverified_citations"] == []
     assert out["repair"] == {"draft": BAD, "flagged_citations": ["Procurement Policy, Section 3.4",
-                                                                 "Remote Work Policy, Section 2"]}
+                                                                 "Remote Work Policy, Section 2"],
+                             "flagged_numbers": []}
 
 
 def test_repair_may_search_once_more_after_the_limit(agent):
@@ -196,3 +197,47 @@ def test_original_request_reaches_the_doc_agent_and_all_rules_rule(agent):
     prompt = fake.seen[0]["messages"][0].content
     assert "follow the original request" in prompt
     assert "When asked for ALL the rules on a topic" in prompt and "also search any section an excerpt refers to" in prompt
+
+
+# ----------------------------------------------------------------------------- number check (X03)
+
+ALLOWANCE = [{"doc_name": "Travel and Expense Policy", "section": "3.1", "title": "Daily allowance",
+              "content": "3.1 Daily allowance. Grade A, Khulna: BDT 2,500 per day.", "score": 0.8}]
+QUESTION = "What daily allowance does a Grade A manager get for 3 nights in Khulna?"
+
+
+@pytest.fixture
+def allowance(agent):
+    SECTIONS["allowance"] = ALLOWANCE
+    yield agent
+    del SECTIONS["allowance"]
+
+
+def test_a_number_the_doc_agent_worked_out_itself_gets_a_repair_turn(allowance):
+    worked_out = "BDT 2,500 per day, so BDT 7,500 for 3 nights (Travel and Expense Policy, Section 3.1)."
+    good = "Grade A in Khulna gets BDT 2,500 per day (Travel and Expense Policy, Section 3.1)."
+    fake = allowance([search("allowance"), AIMessage(worked_out), AIMessage(good)])
+    out = run_doc_agent(QUESTION)
+    note = fake.seen[2]["messages"][-1]
+    assert isinstance(note, HumanMessage) and "these numbers are not in the excerpts: 7,500" in note.content
+    assert "never calculate" in note.content
+    assert out["repair"] == {"draft": worked_out, "flagged_citations": [], "flagged_numbers": ["7,500"]}
+    assert out["answer_text"] == good and out["unverified_numbers"] == []   # "3 nights" is from the question
+
+
+def test_numbers_still_unverified_after_the_repair_are_returned(allowance):
+    worked_out = "BDT 7,500 in total (Travel and Expense Policy, Section 3.1)."
+    allowance([search("allowance"), AIMessage(worked_out), AIMessage(worked_out)])
+    out = run_doc_agent(QUESTION)
+    assert out["unverified_numbers"] == ["7,500"] and out["repair"]["flagged_numbers"] == ["7,500"]
+
+
+def test_numbers_from_the_earlier_step_context_are_not_flagged(allowance):
+    answer = "PO 61 (BDT 6,85,000) needs a Director; the allowance is BDT 2,500 (Travel and Expense Policy, Section 3.1)."
+    fake = allowance([search("allowance"), AIMessage(answer)])
+    out = run_doc_agent("Which approval does PO 61 need?", context="Step 1 (data): PO 61 amount\nResult: BDT 685,000")
+    assert out["unverified_numbers"] == [] and out["repair"] is None and len(fake.seen) == 2
+
+
+def test_doc_prompt_forbids_calculating():
+    assert "Never calculate (no totals, products or differences); give the policy's numbers only." in doc_agent_prompt()

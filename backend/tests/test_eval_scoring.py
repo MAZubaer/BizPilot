@@ -177,3 +177,76 @@ def test_repair_turns_list_the_flagged_numbers_in_results_md(tmp_path):
     assert "| D01 | step 2 (doc) | – | Policy X, Section 9 |" in text
     assert "| D01 | report | 12, 4.1 lakh | – |" in text
     assert "| D02 | – | not recorded in this run | – |" in text and "| D03 | step" not in text
+
+
+def test_an_expected_number_the_app_flagged_as_unverified_does_not_count():
+    sc = {"expected_facts": [{"kind": "number", "expected": [7500.0], "tolerance_pct": 0}],
+          "must_not": [], "expected_citations": []}
+    text = "For 3 nights the total allowance is BDT 7,500 (BDT 2,500 per day)."
+    assert score_text(text, sc, DOCS)["correct"] is True
+    flagged = score_text(text, sc, DOCS, unverified=["7,500"])
+    assert flagged["correct"] is False
+    assert flagged["reasons"] == ["missing number 7500 (±0%) (in the answer, but unverified)"]
+    # Only the flagged number is removed: "12" flagged does not hide 12,40,000.
+    sc12 = {**sc, "expected_facts": [{"kind": "number", "expected": [1_240_000.0], "tolerance_pct": 0}]}
+    assert score_text("PO 113: 12,40,000 BDT, approved on day 12.", sc12, DOCS, unverified=["12"])["correct"]
+
+
+def test_months_written_with_a_non_breaking_hyphen_are_found():
+    sc = {"expected_facts": [{"kind": "months", "expected": ["2026-02", "2026-03"], "tolerance_pct": 2}],
+          "must_not": [], "expected_citations": []}
+    assert score_text("Peaks in 2026‑02 and 2026‑03.", sc, DOCS)["correct"] is True
+
+
+# ----------------------------------------------------------------------------- --fresh and code versions
+
+@pytest.fixture
+def eval_files(tmp_path, monkeypatch):
+    """run_eval with its result files in tmp_path, a mocked LLM posing as a real run, no .env."""
+    import dotenv
+
+    from eval import run_eval
+    for name, file in [("RESULTS_JSON", "results.json"), ("RESULTS_MD", "results.md"),
+                       ("RESULTS_PREVIOUS", "results_previous.json"), ("DRY_RUN_MD", "results.dry-run.md")]:
+        monkeypatch.setattr(run_eval, name, tmp_path / file)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *a, **k: None)
+
+    class FakeReal(run_eval.DryRunner):
+        mode = "real"
+    monkeypatch.setattr(run_eval, "RealRunner", FakeReal)
+    monkeypatch.setattr(run_eval, "git_version", lambda: {"commit": "abc1234", "dirty": True})
+    return tmp_path
+
+
+def test_fresh_starts_a_new_results_file_and_records_the_code_version(eval_files):
+    import json
+
+    from eval import run_eval
+    old = {"runs": [{"mode": "real", "started_at": "x", "scenarios": [{"id": "S01", "status": "failed"}]}]}
+    (eval_files / "results.json").write_text(json.dumps(old), encoding="utf-8")
+    assert run_eval.main(["--fresh", "--only", "S01", "--pause", "0"]) == 0
+    assert json.loads((eval_files / "results_previous.json").read_text(encoding="utf-8")) == old
+    new = json.loads((eval_files / "results.json").read_text(encoding="utf-8"))
+    [run] = new["runs"]
+    assert run["code"] == {"commit": "abc1234", "dirty": True} and run["scenarios"][0]["code"]["commit"] == "abc1234"
+    md = (eval_files / "results.md").read_text(encoding="utf-8")
+    assert "Code: abc1234 + uncommitted changes (1 scenario)" in md and "more than one code version" not in md
+    # Without --fresh the next run is added to the same file.
+    assert run_eval.main(["--only", "S01", "--pause", "0"]) == 0
+    assert len(json.loads((eval_files / "results.json").read_text(encoding="utf-8"))["runs"]) == 2
+
+
+def test_fresh_cannot_be_combined_with_dry_run_or_resume(eval_files):
+    from eval import run_eval
+    assert run_eval.main(["--fresh", "--dry-run"]) == 2 and run_eval.main(["--fresh", "--resume"]) == 2
+    assert not (eval_files / "results_previous.json").exists()
+
+
+def test_results_md_warns_when_results_mix_code_versions():
+    from eval.run_eval import code_line, git_version
+    one = {"commit": "abc1234", "dirty": False}
+    assert code_line([{"code": one}, {"code": one}]) == "Code: abc1234 (2 scenarios)"
+    mixed = code_line([{"code": one}, {}])
+    assert "abc1234 (1 scenario); unknown (1 scenario)" in mixed and "use --fresh" in mixed
+    version = git_version()                      # this checkout (or None outside git)
+    assert set(version) == {"commit", "dirty"}

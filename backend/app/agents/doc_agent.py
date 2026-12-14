@@ -8,8 +8,11 @@ Graph:  START -> model -> (tool call?) -> tools -> model -> ... -> check -> (rep
 - The model sees retrieved sections only as quoted excerpts (doc_search's `quoted` text).
 - At most DOC_AGENT_MAX_TOOL_CALLS searches; after that the model must answer without tools.
 - Citation check: every "Policy, Section N" in the answer must be a section doc_search returned.
-  If not, the model gets ONE repair turn (with one extra search allowed). Citations still
-  unverified after that are returned in `unverified_citations` for the UI to flag.
+- Number check: every number in the answer must be in the retrieved excerpts, the question / the
+  user's request or the earlier-step context. The doc agent never calculates (a total it worked
+  out itself is flagged); a later data step does that with the calculator.
+  If either check fails, the model gets ONE repair turn (with one extra search allowed). What is
+  still unverified after that is returned in `unverified_citations` / `unverified_numbers`.
 """
 
 import operator
@@ -23,7 +26,7 @@ from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field, ValidationError
 
 from app import config, llm, tracing
-from app.guardrails import check_citations, matching_hits
+from app.guardrails import check_citations, check_numbers, matching_hits
 from app.prompts import doc_agent_prompt, with_context
 from app.tools.doc_search import doc_search
 from app.tools.common import ToolError
@@ -42,9 +45,9 @@ TOOLS = [DOC_SEARCH_TOOL]
 
 FINAL_ANSWER_NOTE = ("No more searches are allowed. Answer now in plain text using only the excerpts "
                      "above, with citations. If they do not answer the question, say so.")
-REPAIR_NOTE = ("Check your answer: these citations are not among the sections doc_search returned: "
-               "{citations}. Rewrite the full answer citing only returned sections. You may search once "
-               "more if you need another section. Do not mention this check.")
+REPAIR_NOTE = ("Check your answer: {problems}. Rewrite the full answer citing only returned sections and "
+               "giving only numbers from the excerpts (never calculate). You may search once more if you "
+               "need another section. Do not mention this check.")
 BUSY_MESSAGE = "Sorry, the AI service is busy or unavailable right now. Please try again in a minute."
 
 
@@ -56,7 +59,8 @@ class DocAgentState(TypedDict):
     tool_log: Annotated[list[dict], operator.add]
     llm_calls: Annotated[list[dict], operator.add]
     tool_limit: int        # DOC_AGENT_MAX_TOOL_CALLS; the repair turn allows one more search
-    repair: dict | None    # {draft, flagged_citations} once the one repair turn has run
+    repair: dict | None    # {draft, flagged_citations, flagged_numbers} once the one repair turn has run
+    given: dict            # numbers may also come from these: {"request": [...], "context": str}
     error: str | None
 
 
@@ -109,14 +113,28 @@ def run_tools(state: DocAgentState) -> dict:
     return {"messages": messages, "tool_calls_used": used, "hits": hits, "tool_log": log}
 
 
+def unverified_numbers(answer: str, hits: list[dict], given: dict) -> list[str]:
+    """Numbers in the answer that are not in the excerpts, the question / request or the context."""
+    pool = {"policy": [h["content"] for h in hits], **given}
+    return [n["text"] for n in check_numbers(answer, pool) if not n["verified"]]
+
+
 def check_answer(state: DocAgentState) -> dict:
-    """Citation guardrail: one repair turn if the answer cites a section that was not retrieved."""
+    """Citation and number guardrail: one repair turn if the answer cites a section that was not
+    retrieved, or has a number that is not in the excerpts (or the question)."""
     answer = state["messages"][-1].text
-    flagged = [c["text"] for c in check_citations(answer, state["hits"]) if not c["verified"]]
-    if not flagged or state["repair"] or state["model_calls"] >= config.DOC_AGENT_MAX_MODEL_CALLS:
+    citations = [c["text"] for c in check_citations(answer, state["hits"]) if not c["verified"]]
+    numbers = unverified_numbers(answer, state["hits"], state["given"])
+    if (not citations and not numbers) or state["repair"] \
+            or state["model_calls"] >= config.DOC_AGENT_MAX_MODEL_CALLS:
         return {}
-    note = REPAIR_NOTE.format(citations="; ".join(flagged))
-    return {"messages": [HumanMessage(note)], "repair": {"draft": answer, "flagged_citations": flagged},
+    problems = []
+    if citations:
+        problems.append("these citations are not among the sections doc_search returned: " + "; ".join(citations))
+    if numbers:
+        problems.append("these numbers are not in the excerpts: " + ", ".join(numbers))
+    return {"messages": [HumanMessage(REPAIR_NOTE.format(problems=" and ".join(problems)))],
+            "repair": {"draft": answer, "flagged_citations": citations, "flagged_numbers": numbers},
             "tool_limit": state["tool_calls_used"] + 1}
 
 
@@ -176,16 +194,17 @@ def _source(hit: dict, cited: bool) -> dict:
 def run_doc_agent(question: str, history: list[BaseMessage] | None = None,
                   context: str | None = None, original: str | None = None) -> dict:
     """Answer one policy question. Returns answer_text, sources, retrieved (every section found,
-    full text), tool_calls, usage, unverified_citations, repair ({draft, flagged_citations} or
-    None) and error. `context` = results of earlier steps, passed to the model as data;
+    full text), tool_calls, usage, unverified_citations, unverified_numbers, repair ({draft,
+    flagged_citations, flagged_numbers} or None) and error. `context` = results of earlier steps, passed to the model as data;
     `original` = the user's own request when `question` is a supervisor sub-question."""
     start = time.perf_counter()
+    given = {"request": [t for t in (question, original) if t]} | ({"context": context} if context else {})
     with llm.request_scope():   # a model that hits 429 is skipped for the rest of this question
         state = GRAPH.invoke(
             {"messages": [*(history or []), HumanMessage(with_context(question, context, original))],
              "tool_calls_used": 0, "model_calls": 0,
              "hits": [], "tool_log": [], "llm_calls": [], "tool_limit": config.DOC_AGENT_MAX_TOOL_CALLS,
-             "repair": None, "error": None},
+             "repair": None, "given": given, "error": None},
             {"recursion_limit": 4 * config.DOC_AGENT_MAX_MODEL_CALLS},
         )
     final = state["messages"][-1]
@@ -204,6 +223,7 @@ def run_doc_agent(question: str, history: list[BaseMessage] | None = None,
                   "embedding_calls": sum(1 for t in state["tool_log"] if t["ok"]),  # 1 per search
                   "latency_ms": round((time.perf_counter() - start) * 1000)},
         "unverified_citations": [c["text"] for c in citations if not c["verified"]],
+        "unverified_numbers": unverified_numbers(answer, state["hits"], given),
         "repair": state["repair"],
         "error": state["error"],
     }

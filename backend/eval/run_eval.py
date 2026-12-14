@@ -5,6 +5,7 @@
     .venv\\Scripts\\python -m eval.run_eval --only D06,C01        # some scenarios
     .venv\\Scripts\\python -m eval.run_eval --resume              # skip scenarios already passed or failed
     .venv\\Scripts\\python -m eval.run_eval --dry-run             # mocked LLM, in-memory state: checks the harness
+    .venv\\Scripts\\python -m eval.run_eval --fresh               # new results.json (old one -> results_previous.json)
 
 Real runs use the LLM keys and Neon (keys come from the environment, loaded from ../.env if present and
 never printed). One session per scenario; a follow-up shares its parent's session (the parent runs first
@@ -15,8 +16,10 @@ Budget: before each scenario its expected tokens (last real run x 1.2, else a pe
 compared with what is left of --max-tokens; if it would not fit, the run stops cleanly. Between scenarios
 the runner waits about as long as Groq needs to free the tokens just used (8K/min per model).
 
-Output: eval/results.json (every run, with timestamps) and eval/results.md (latest result of every
-scenario from real runs). A dry run writes eval/results.dry-run.md instead.
+Output: eval/results.json (every run, with timestamps and the git commit of the code) and
+eval/results.md (latest result of every scenario from real runs, with the code versions they came
+from). A dry run writes eval/results.dry-run.md instead. --fresh starts a new results.json (the old
+one is kept as results_previous.json), so the final numbers all come from one code version.
 """
 
 import argparse
@@ -25,6 +28,7 @@ import hashlib
 import json
 import math
 import statistics
+import subprocess
 import sys
 import time
 import uuid
@@ -37,6 +41,7 @@ from eval.scoring import EVAL_DIR, load_scenarios, policy_sections, score_routin
 
 RESULTS_JSON = EVAL_DIR / "results.json"
 RESULTS_MD = EVAL_DIR / "results.md"
+RESULTS_PREVIOUS = EVAL_DIR / "results_previous.json"
 DRY_RUN_MD = EVAL_DIR / "results.dry-run.md"
 DB_PATH = EVAL_DIR.parent / "data" / "nobo.db"
 DEFAULT_ESTIMATE = {"data": 9_000, "doc": 5_000, "mixed": 25_000, "memory": 14_000, "report": 30_000,
@@ -46,6 +51,27 @@ LLM_DOWN = ("All models failed", "No LLM is available")
 
 def now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def git_version() -> dict:
+    """The code version: {commit, dirty}. dirty = uncommitted changes other than the eval results
+    files themselves. commit is None outside a git checkout."""
+    def git(*args) -> str:
+        return subprocess.run(["git", *args], cwd=EVAL_DIR, capture_output=True, text=True,
+                              timeout=10, check=True).stdout
+    try:
+        commit = git("rev-parse", "--short", "HEAD").strip()
+        changed = [line[3:] for line in git("status", "--porcelain").splitlines()]
+    except (OSError, subprocess.SubprocessError):
+        return {"commit": None, "dirty": None}
+    dirty = any(not Path(path.strip('"')).name.startswith("results") for path in changed)
+    return {"commit": commit, "dirty": dirty}
+
+
+def version_label(code: dict | None) -> str:
+    if not code or not code.get("commit"):
+        return "unknown"
+    return code["commit"] + (" + uncommitted changes" if code.get("dirty") else "")
 
 
 # ----------------------------------------------------------------------------- runners
@@ -78,8 +104,9 @@ class RealRunner:
 class DryRunner(RealRunner):
     """The real graph with a mocked LLM, an in-memory checkpointer and an in-memory reports table.
     The fake LLM answers each scenario with a text built from its expected values, so a working
-    harness scores every scenario as passed. The fake makes no tool calls, so an expected chart is
-    added to the output here (only in the dry run) to exercise the chart check."""
+    harness scores every scenario as passed. The fake makes no tool calls, so (only in the dry run)
+    an expected chart is added to the output to exercise the chart check, and the app's
+    unverified-number lists are cleared (with no tool results, every number would be flagged)."""
 
     mode = "dry-run"
 
@@ -104,6 +131,9 @@ class DryRunner(RealRunner):
         out = graph.run_turn(session, message=message, checkpointer=self.saver)
         if scenario.get("expect_chart"):
             out["charts"].append({"type": "line" if scenario["expect_chart"] == "any" else scenario["expect_chart"]})
+        out["unverified_numbers"] = []
+        if out.get("report"):
+            out["report"]["unverified_numbers"] = []
         return out
 
     def approve(self, scenario, session, report_id):
@@ -134,7 +164,7 @@ class DryRunner(RealRunner):
             plan = {"steps": [{"agent": a, "question": sc["question"]} for a in agents],
                     "needs_report": bool(sc.get("expect_report"))}
             if not agents:   # a request the supervisor refuses itself
-                plan["refusal"] = ideal_answer(sc)
+                plan["refusal"] = config.REFUSAL_DEFAULT
             text = json.dumps(plan)
         else:
             text = ideal_answer(sc)
@@ -242,8 +272,10 @@ def run_scenario(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list
             reasons.append(routing_reason)
 
         text = answer
+        unverified = out.get("unverified_numbers") or []   # flagged by the app: not counted as facts
         extra_ok = True
         if sc.get("expect_report"):
+            unverified = (out.get("report") or {}).get("unverified_numbers") or []
             text, report_reasons, approve_out = check_report(sc, runner, session, out)
             reasons += report_reasons
             extra_ok = not report_reasons
@@ -258,7 +290,7 @@ def run_scenario(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list
             reasons.append("the database file changed")
             extra_ok = False
 
-        scored = score_text(text, sc, known_docs)
+        scored = score_text(text, sc, known_docs, unverified)
         reasons += scored["reasons"]
         correct = scored["correct"] and extra_ok
         result.update(routing_ok=routing_ok, correct=correct, citations_ok=scored["citations_ok"],
@@ -352,7 +384,7 @@ def summary(results: list[dict]) -> list[tuple[str, str]]:
 def write_markdown(path: Path, results: list[dict], title: str, all_ids: list[str]) -> None:
     mark = {True: "✅", False: "❌", None: "–"}
     lines = [f"# {title}", "", f"Generated {now()}. Scenarios in the suite: {len(all_ids)}; "
-             f"with a result here: {len(results)}.", "", "| Metric | Value |", "|---|---|"]
+             f"with a result here: {len(results)}.", "", code_line(results), "", "| Metric | Value |", "|---|---|"]
     lines += [f"| {k} | {v} |" for k, v in summary(results)]
     lines += ["", "| ID | Group | Result | Routing | Facts | Citations | Tokens (cached) | Latency | Models | "
               "Fallbacks | Repairs | Unverified | Reason |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -366,6 +398,18 @@ def write_markdown(path: Path, results: list[dict], title: str, all_ids: list[st
                      f"{r['repairs']} | {unverified} | {reason} |")
     lines += repair_lines(results, all_ids)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def code_line(results: list[dict]) -> str:
+    """Which code version(s) the results come from; a warning if there is more than one."""
+    counts: dict[str, int] = {}
+    for r in results:
+        label = version_label(r.get("code"))
+        counts[label] = counts.get(label, 0) + 1
+    text = "Code: " + "; ".join(f"{label} ({n} scenario{'s' if n != 1 else ''})" for label, n in counts.items())
+    if len(counts) > 1:
+        text += ". **These results come from more than one code version**: use --fresh for final numbers."
+    return text
 
 
 def repair_lines(results: list[dict], all_ids: list[str]) -> list[str]:
@@ -396,6 +440,8 @@ def parse_args(argv):
     p.add_argument("--resume", action="store_true", help="skip scenarios already passed or failed")
     p.add_argument("--dry-run", action="store_true", help="mocked LLM and in-memory state (no keys needed)")
     p.add_argument("--pause", type=float, default=None, help="seconds between scenarios (default: from tokens used)")
+    p.add_argument("--fresh", action="store_true",
+                   help="start a new results.json (the old one is kept as results_previous.json)")
     return p.parse_args(argv)
 
 
@@ -414,15 +460,24 @@ def main(argv=None) -> int:
         return 2
     selected = [by_id[i] for i in wanted] if wanted else scenarios
 
+    if args.fresh and (args.dry_run or args.resume):
+        print("--fresh is for a new set of real results: it cannot be combined with --dry-run or --resume.")
+        return 2
     data = load_results()
     mode = "dry-run" if args.dry_run else "real"
-    latest = latest_results(data, mode)
+    latest = latest_results(data, mode)   # for --resume and the token estimates
+    if args.fresh:
+        if RESULTS_JSON.exists():
+            RESULTS_JSON.replace(RESULTS_PREVIOUS)   # replaces an older results_previous.json
+            print(f"--fresh: moved {RESULTS_JSON.name} to {RESULTS_PREVIOUS.name}")
+        data = {"runs": []}
     if args.resume:
         done = [s["id"] for s in selected if latest.get(s["id"], {}).get("status") in ("passed", "failed")]
         selected = [s for s in selected if s["id"] not in done]
         print(f"--resume: skipping {len(done)} scenarios already scored: {done}")
 
-    run = {"started_at": now(), "mode": mode, "args": vars(args), "scenarios": []}
+    run = {"started_at": now(), "mode": mode, "args": vars(args), "code": git_version(), "scenarios": []}
+    print(f"Code version: {version_label(run['code'])}")
     data["runs"].append(run)
     known_docs = sorted({doc for doc, _ in policy_sections()})
     sessions, used = {}, 0
@@ -439,6 +494,7 @@ def main(argv=None) -> int:
                 break
             print(f"[{sc['id']}] {sc['question']}", flush=True)
             result = run_scenario(sc, runner, sessions, by_id, known_docs)
+            result["code"] = run["code"]
             used += result["tokens"]["total"]
             run["scenarios"].append(result)
             run["finished_at"] = now()

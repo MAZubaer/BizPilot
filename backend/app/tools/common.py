@@ -20,6 +20,27 @@ def to_records(df: pd.DataFrame) -> list[dict]:
     return json.loads(df.to_json(orient="records"))
 
 
+def indian_digits(x: float) -> str:
+    """Whole number with Indian digit grouping: 184189167 -> '18,41,89,167'."""
+    digits = str(abs(int(round(x))))
+    head, groups = digits[:-3], [digits[-3:]]
+    while head:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return ("-" if x < 0 and round(x) else "") + ",".join(groups)
+
+
+def bdt_text(x: float) -> str:
+    """A BDT amount in the forms the answers use, ready to copy (the LLM never converts):
+    '18,41,89,167 BDT = 18.42 crore', '6,85,000 BDT = 6.85 lakh', '45,000 BDT'."""
+    text = f"{indian_digits(x)} BDT"
+    if abs(x) >= 1e7:
+        return f"{text} = {x / 1e7:.2f} crore"
+    if abs(x) >= 1e5:
+        return f"{text} = {x / 1e5:.2f} lakh"
+    return text
+
+
 def _num(x) -> float | None:
     x = float(x)
     return None if math.isnan(x) else round(x, 2)
@@ -35,6 +56,8 @@ def summarise(df: pd.DataFrame) -> dict:
         elif pd.api.types.is_numeric_dtype(values) and not pd.api.types.is_bool_dtype(values):
             summary[col] = {"min": _num(values.min()), "max": _num(values.max()),
                             "mean": _num(values.mean()), "sum": _num(values.sum())}
+            if str(col).endswith("_bdt"):   # money: the Bangladeshi forms, ready to copy
+                summary[col]["as_bdt"] = {k: bdt_text(values.agg(k)) for k in ("min", "max", "sum")}
         else:
             distinct = values.astype(str).unique()
             summary[col] = {"distinct": len(distinct), "examples": list(distinct[:5])}

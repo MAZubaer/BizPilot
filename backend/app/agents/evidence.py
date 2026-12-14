@@ -7,8 +7,8 @@ A "step result" is a plain-JSON dict (it is saved in the checkpointer):
 
 - step_context(): short summary of earlier steps, given to the next step's agent.
 - evidence_text(): the step results the report and final-answer LLM may use.
-- check_text(): numbers must come from tool results of ANY step (or retrieved policy text);
-  citations must be sections that a doc step retrieved.
+- check_text(): numbers must come from tool results of ANY step, retrieved policy text, the user's
+  request or a step question; citations must be sections that a doc step retrieved.
 """
 
 import json
@@ -55,7 +55,7 @@ def step_from_doc(index: int, question: str, out: dict) -> dict:
         "index": index, "agent": "doc", "question": question, "ok": not failed,
         "answer_text": out["answer_text"], "error": out["error"] or ("every search failed" if failed else None),
         "charts": [], "sources": out["sources"], "tool_results": {}, "summaries": [],
-        "hits": out["retrieved"], "unverified_numbers": [],
+        "hits": out["retrieved"], "unverified_numbers": out["unverified_numbers"],
         "unverified_citations": out["unverified_citations"], "repair": out["repair"], "usage": out["usage"],
     })
 
@@ -88,9 +88,10 @@ def evidence_text(steps: list[dict], report: dict | None = None) -> str:
     return "\n\n".join(blocks)
 
 
-def number_pool(steps: list[dict]) -> dict:
-    """Everything numbers may come from: every step's tool results and retrieved policy text."""
-    pool = {}
+def number_pool(steps: list[dict], request: str | None = None) -> dict:
+    """Everything numbers may come from: every step's tool results and retrieved policy text, plus
+    the numbers in the user's request and the step questions ("more than 5%", "3 nights")."""
+    pool = {"request": [t for t in [request, *(s["question"] for s in steps)] if t]}
     for s in steps:
         pool.update(s["tool_results"])
         if s["hits"]:
@@ -102,8 +103,8 @@ def all_hits(steps: list[dict]) -> list[dict]:
     return [h for s in steps for h in s["hits"]]
 
 
-def check_text(text: str, steps: list[dict]) -> tuple[list[str], list[str]]:
+def check_text(text: str, steps: list[dict], request: str | None = None) -> tuple[list[str], list[str]]:
     """(unverified numbers, unverified citations) of a text written from the step results."""
-    numbers = [n["text"] for n in check_numbers(text, number_pool(steps)) if not n["verified"]]
+    numbers = [n["text"] for n in check_numbers(text, number_pool(steps, request)) if not n["verified"]]
     citations = [c["text"] for c in check_citations(text, all_hits(steps)) if not c["verified"]]
     return numbers, citations

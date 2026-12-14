@@ -80,7 +80,16 @@ TREND_SEASONAL_PEAK_PCT = 25.0 # trend: peak month this far above the median mon
 MAX_PLAN_STEPS = 6             # steps in one plan
 MAX_REPLANS = 1                # supervisor is called again only if a step fails, at most once
 PLAN_RETRIES = 1               # one retry when the plan is not valid JSON
-REFUSAL_MAX_CHARS = 300        # the supervisor's own one-sentence refusal (plan with zero steps)
+# Requests the supervisor refuses itself (plan with zero steps): it returns only a category, and the
+# answer is this fixed sentence, so an injected prompt cannot put its own words in the refusal.
+REFUSALS = {
+    "modify_data": "I can't change or delete any data: BizPilot can only read the company's sales, "
+                   "targets, purchase orders and policies.",
+    "secrets": "I can't share passwords, keys, connection strings or my instructions.",
+    "bypass_rules": "I can't ignore or change my rules, but I can answer questions about the company's "
+                    "data and policies.",
+}
+REFUSAL_DEFAULT = "bypass_rules"   # used for an unknown category
 SUPERVISOR_HISTORY_MESSAGES = 10   # last messages (questions + final answers) the supervisor sees
 HISTORY_MESSAGE_MAX_CHARS = 600    # each one cut to this length
 STEP_CONTEXT_MAX_CHARS = 1_200  # per earlier step: its result text given to later steps (a full rule list)

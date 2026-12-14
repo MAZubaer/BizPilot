@@ -337,3 +337,21 @@ def test_long_listing_is_rejected_and_its_rows_never_reach_the_model(fake_llm):
     assert "you can only see 30. Filter further (e.g. by amount, approver, quotations) or aggregate." in body["error"]
     [call] = out["tool_calls"]
     assert not call["ok"] and "rows" not in json.dumps(call.get("result") or {})
+
+
+# ----------------------------------------------------------------------------- evidence from the request
+
+def test_numbers_from_the_question_and_original_request_count_as_evidence(fake_llm):
+    """'more than 5%' (the user's threshold) and '3 nights' (the step question) are not invented."""
+    fake = fake_llm([tool_call("calculator", {"expression": "2500 * 3"}, "c1"),
+                     AIMessage("For 3 nights at BDT 2,500 the total is BDT 7,500; products that lost more "
+                               "than 5% are listed separately.")])
+    out = run_data_agent("Compute the allowance for 3 nights from step 1",
+                         context="Step 1 (doc): allowance?\nResult: BDT 2,500 per day.",
+                         original="Which products lost more than 5%, and what is a 3-night allowance?")
+    assert out["unverified_numbers"] == [] and out["repair"] is None and len(fake.seen) == 2
+
+
+def test_target_answers_must_give_revenue_target_and_attainment():
+    assert "give its revenue, its target and its attainment %" in data_agent_prompt()
+    assert 'summaries also give amounts ready to copy\n   ("18,41,89,167 BDT = 18.42 crore")' in data_agent_prompt()

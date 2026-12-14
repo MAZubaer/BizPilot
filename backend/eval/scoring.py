@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 from app import prompts
-from app.guardrails import SCALES, extract_citations, section_matches
+from app.guardrails import SCALES, extract_citations, normalise_dashes, section_matches
 from app.policies import load_chunks
 
 EVAL_DIR = Path(__file__).resolve().parent
@@ -209,6 +209,13 @@ def month_mentioned(text: str, month: str) -> bool:
 
 # ----------------------------------------------------------------------------- scoring
 
+def without_numbers(text: str, numbers: list[str]) -> str:
+    """The text with these number texts (e.g. the unverified ones: '7,500', '5 %') blanked out."""
+    for number in numbers:
+        text = re.sub(rf"(?<![\w.,]){re.escape(number)}(?![\w,]|\.\d)", " ", text)
+    return text
+
+
 def number_present(text: str, expected: list[float], tolerance_pct: float) -> bool:
     """Any number in the text within tolerance_pct of any expected value (signs ignored)."""
     found = answer_numbers(text)
@@ -220,14 +227,18 @@ def number_present(text: str, expected: list[float], tolerance_pct: float) -> bo
     return False
 
 
-def check_fact(text: str, fact: dict) -> tuple[bool, str]:
-    """(ok, label) for one expected fact."""
+def check_fact(text: str, fact: dict, unverified: list[str] = ()) -> tuple[bool, str]:
+    """(ok, label) for one expected fact. An expected number only counts if the app's number
+    check verified it: numbers listed in `unverified` are ignored."""
     kind, exp, tol = fact["kind"], fact["expected"], fact["tolerance_pct"]
     if kind == "text":
         return has_text(text, exp), f"text '{exp}'"
     if kind == "number":
         label = " or ".join(f"{v:g}" for v in exp) + f" (±{tol:g}%)"
-        return number_present(text, exp, tol), f"number {label}"
+        ok = number_present(without_numbers(text, list(unverified)), exp, tol)
+        if not ok and number_present(text, exp, tol):
+            label += " (in the answer, but unverified)"
+        return ok, f"number {label}"
     if kind == "ids":
         named = po_ids(text) | standalone_ints(text)
         missing = sorted(set(exp) - named)
@@ -266,11 +277,13 @@ def citation_found(text: str, doc: str, section: str, known_docs: list[str]) -> 
     return False
 
 
-def score_text(text: str, scenario: dict, known_docs: list[str]) -> dict:
-    """Correctness and citations of one answer. Returns {correct, citations_ok, reasons, facts}."""
+def score_text(text: str, scenario: dict, known_docs: list[str], unverified: list[str] = ()) -> dict:
+    """Correctness and citations of one answer. Returns {correct, citations_ok, reasons, facts}.
+    `unverified` = the numbers the app itself flagged in this answer (they do not count as facts)."""
     reasons, facts = [], []
+    text = normalise_dashes(text)
     for fact in scenario["expected_facts"]:
-        ok, label = check_fact(text, fact)
+        ok, label = check_fact(text, fact, [normalise_dashes(u) for u in unverified])
         facts.append({"fact": label, "ok": ok})
         if not ok:
             reasons.append(f"missing {label}")

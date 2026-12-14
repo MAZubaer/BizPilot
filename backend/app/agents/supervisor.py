@@ -1,7 +1,7 @@
 """Supervisor: writes the whole plan ONCE as validated JSON (plan-then-execute, PLAN.md 6.1).
 
     {"steps": [{"agent": "data" | "doc", "question": "..."}], "needs_report": false}
-    {"steps": [], "refusal": "..."}   # refused by the supervisor itself: no agent, no tool
+    {"steps": [], "refusal": "modify_data" | "secrets" | "bypass_rules"}   # refused: no agent, no tool
 
 - Runs on the "routing" role (gpt-oss-20b, fallback chain in app.llm).
 - Sees the last SUPERVISOR_HISTORY_MESSAGES conversation messages (questions and final answers
@@ -29,13 +29,15 @@ class Step(BaseModel):
 class Plan(BaseModel):
     steps: list[Step] = Field(default_factory=list, max_length=config.MAX_PLAN_STEPS)
     needs_report: bool = False
-    # Set only for a request the supervisor refuses itself (change data, reveal secrets, bypass
-    # rules): then there are no steps and this sentence is the answer.
-    refusal: str | None = Field(default=None, max_length=config.REFUSAL_MAX_CHARS)
+    # Set only for a request the supervisor refuses itself: a category from config.REFUSALS
+    # (modify_data, secrets, bypass_rules); then there are no steps and the category's fixed
+    # sentence is the answer. An unknown category becomes config.REFUSAL_DEFAULT.
+    refusal: str | None = None
 
     @model_validator(mode="after")
     def steps_or_refusal(self):
-        self.refusal = (self.refusal or "").strip() or None
+        category = (self.refusal or "").strip().lower() or None
+        self.refusal = category if category in config.REFUSALS or not category else config.REFUSAL_DEFAULT
         if self.refusal and (self.steps or self.needs_report):
             raise ValueError("a refusal has no steps and no report")
         if not self.refusal and not self.steps:

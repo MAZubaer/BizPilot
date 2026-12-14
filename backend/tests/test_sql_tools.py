@@ -82,7 +82,7 @@ def test_limit_added_when_missing_and_row_cap():
     assert result["truncated"] is True and "note" in result
     view = result["llm_view"]
     assert view["rows_shown"] == config.LLM_MAX_ROWS == 30 and len(view["rows"]) == 30
-    assert set(view["summary"]["revenue_bdt"]) == {"min", "max", "mean", "sum"}
+    assert set(view["summary"]["revenue_bdt"]) == {"min", "max", "mean", "sum", "as_bdt"}   # money: BDT forms too
 
 
 def test_existing_limit_is_kept():

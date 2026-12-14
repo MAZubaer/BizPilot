@@ -10,7 +10,7 @@ Graph:  START -> model -> (tool call?) -> tools -> model -> ... -> check -> (rep
   without tools and told to answer with what it has.
 - Tool errors go back to the model as the tool result, so it can fix its arguments.
 - Numbers guardrail: if the answer has numbers the model was never shown (its tool views: max 30
-  rows + summaries, and earlier-step context; not the hidden rows), the model gets ONE repair
+  rows + summaries, earlier-step context and the question itself; not the hidden rows), the model gets ONE repair
   turn (with one extra tool call allowed). Numbers still unverified after that are returned in
   `unverified_numbers` so the frontend can flag them.
 """
@@ -312,10 +312,13 @@ def run_data_agent(question: str, history: list[BaseMessage] | None = None,
     earlier steps' tools), e.g. the approval limits a doc step found. `original` = the user's own
     request when `question` is a supervisor sub-question (the prompt says to follow it on conflicts)."""
     start = time.perf_counter()
+    # Evidence besides the tool views: earlier-step context and the numbers the user and the
+    # supervisor gave (e.g. "lost more than 5%", "above BDT 5,00,000").
+    given = {"request": [t for t in (question, original) if t]} | ({"context": context} if context else {})
     with llm.request_scope():   # a model that hits 429 is skipped for the rest of this question
         state = GRAPH.invoke(
             {"messages": [*(history or []), HumanMessage(with_context(question, context, original))], "tool_calls_used": 0,
-             "model_calls": 0, "results": {}, "seen": {"context": context} if context else {}, "charts": [],
+             "model_calls": 0, "results": {}, "seen": given, "charts": [],
              "tool_log": [], "llm_calls": [],
              "tool_limit": config.DATA_AGENT_MAX_TOOL_CALLS, "repair": None,
              "error": None},
