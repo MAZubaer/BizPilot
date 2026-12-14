@@ -15,12 +15,14 @@ Endpoints (PLAN.md 6.7):
   GET  /api/traces        ?request_id= -> the trace rows of one request
   GET  /api/reports/{id}  a report's markdown and status
   GET  /api/samples       the sample questions for the empty screen
+  GET  /api/kpis          home-screen numbers from nobo.db (no LLM; cached, app/kpis.py)
 Guardrails here: request validation (message length, id formats) and the per-IP rate limit.
 """
 
 import asyncio
 import json
 import os
+import sqlite3
 import time
 from typing import Literal
 
@@ -32,7 +34,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from groq import Groq
 from pydantic import BaseModel, Field, field_validator
 
-from app import config, graph, ratelimit, tracing
+from app import config, graph, kpis, ratelimit, tracing
 from app.db import NeonError
 from app.streaming import stream_request
 from app.tools.common import ToolError
@@ -189,3 +191,12 @@ def report(report_id: str = Path(pattern=config.REPORT_ID_PATTERN)) -> dict | JS
 @app.get("/api/samples")
 def samples() -> dict:
     return {"questions": config.SAMPLE_QUESTIONS}
+
+
+@app.get("/api/kpis", response_model=None)
+def kpis_endpoint() -> dict | JSONResponse:
+    """Home-screen numbers from nobo.db (no LLM, computed once and cached; see app/kpis.py)."""
+    try:
+        return kpis.compute_kpis()
+    except (ToolError, sqlite3.Error, OSError):   # e.g. nobo.db missing; not cached, so it retries
+        return JSONResponse({"error": "The dashboard numbers are unavailable right now."}, status_code=503)

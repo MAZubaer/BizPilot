@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BizPilot live agent run</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#07090D}
+a{color:#3DD6F5}a:hover{color:#8BE8FA}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #3DD6F5;outline-offset:2px}
+@keyframes spin{to{transform:rotateY(360deg)}}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.12)}100%{transform:scale(1);opacity:1}}
+@keyframes flowY{to{background-position:0 12px}}
+@keyframes flowX{to{background-position:12px 0}}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(61,214,245,.55)}50%{box-shadow:0 0 0 7px rgba(61,214,245,0)}}
+.spin{animation:spin 9s linear infinite;transform-style:preserve-3d}
+.rise{animation:rise .6s ease-out both}
+.pop{animation:pop .4s ease-out both}
+.flowY{background:repeating-linear-gradient(to bottom,#3DD6F5 0 6px,transparent 6px 12px)!important;animation:flowY .45s linear infinite}
+.flowX{background:repeating-linear-gradient(to right,#3DD6F5 0 6px,transparent 6px 12px)!important;animation:flowX .45s linear infinite}
+.pulse{animation:pulse 1.6s ease-in-out infinite}
+.lift{transition:transform .2s,border-color .2s,box-shadow .2s}.lift:hover{transform:translateY(-3px);border-color:#2A5E6B;box-shadow:0 14px 32px rgba(0,0,0,.5)}
+.col,.node{transition:transform .3s ease-out,box-shadow .3s,background .3s,border-color .3s}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</helmet>
+<div style="min-height: 1660px; background: #07090D; color: #E6EDF5; font-family: Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+<header style="display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding: 14px 24px; border-bottom: 1px solid #1E2836; background: #0A0E14">
+<a href="Main.dc.html" aria-label="Back to mission control" style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: #E6EDF5">
+<span style="display: inline-flex; perspective: 200px"><span class="spin" style="display: inline-flex"><svg width="30" height="30" viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M14 2l11 6.5v11L14 26 3 19.5v-11L14 2z" stroke="#3DD6F5" stroke-width="1.6"/><circle cx="14" cy="14" r="3.2" fill="#3DD6F5"/><path d="M14 10.8V5.5M16.8 15.6l4.6 2.6M11.2 15.6l-4.6 2.6" stroke="#3DD6F5" stroke-width="1.4"/></svg></span></span>
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 18px">BizPilot</span>
+</a>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #F5B544; border: 1px solid #4A3A17; background: #1A150A; padding: 3px 8px; border-radius: 999px">Demo data: Nobo Industries Ltd.</span>
+<span style="color: #8B98A9; font-size: 13px">PO compliance check</span>
+<div style="flex: 1 1 120px"></div>
+<a href="Main.dc.html" class="lift" style="display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid #1E2836; background: #0D1219; color: #8B98A9; text-decoration: none; font-size: 13px">Search <span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; border: 1px solid #2A3646; border-radius: 6px; padding: 1px 6px">Ctrl K</span></a>
+</header>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start">
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 28px 32px 40px; display: flex; flex-direction: column; gap: 22px; max-width: 980px; margin: 0 auto">
+
+<div class="rise" style="align-self: flex-end; max-width: 80%; padding: 10px 14px; border-radius: 14px 14px 4px 14px; background: #16202D; border: 1px solid #243246">Which region sells the most Textiles?</div>
+
+<div class="rise" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .1s">
+<div style="font-size: 15px">Chattogram sells the most Textiles: <strong>257.63 crore</strong> (2,576,326,639 BDT) from January 2025 to November 2026.</div>
+<section style="padding: 18px; border-radius: 16px; border: 1px solid #1E2836; background: #0D1219; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 18px 40px rgba(0,0,0,0.35)">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 600">Textiles revenue by region <span style="font-weight: 400; color: #8B98A9; font-size: 13px">· BDT crore</span></h2>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<button type="button" onClick="{{showBar}}" aria-pressed="{{isBar}}" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid {{barBorder}}; background: {{barBg}}; font-size: 12px">3D</button>
+<button type="button" onClick="{{showTable}}" aria-pressed="{{isTable}}" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid {{tableBorder}}; background: {{tableBg}}; font-size: 12px">Table</button>
+<button type="button" class="lift" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #1E2836; background: transparent; color: #8B98A9; font-size: 12px">PNG</button>
+<button type="button" class="lift" style="height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #1E2836; background: transparent; color: #8B98A9; font-size: 12px">CSV</button>
+</div>
+</div>
+<sc-if value="{{isBar}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div style="height: 230px; display: flex; align-items: flex-end; justify-content: space-around; gap: 12px; padding: 0 24px 0 8px; border-bottom: 1px solid #1E2836; background-image: linear-gradient(#141C27 1px, transparent 1px); background-size: 100% 46px">
+<sc-for list="{{regions}}" as="r" hint-placeholder-count="4">
+<div onMouseEnter="{{r.hover}}" class="col" style="position: relative; width: 60px; height: {{r.h}}; transform: translateY({{r.lift}})">
+<span style="position: absolute; left: 0; right: 0; bottom: 100%; margin-bottom: 22px; text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{r.label}}">{{r.value}}</span>
+<span style="position: absolute; left: 0; top: -15px; width: 60px; height: 15px; background: {{r.top}}; transform: skewX(-45deg); transform-origin: bottom left"></span>
+<span style="position: absolute; top: 0; left: 60px; width: 15px; height: 100%; background: {{r.side}}; transform: skewY(-45deg); transform-origin: top left"></span>
+<span style="position: absolute; inset: 0; background: {{r.front}}; box-shadow: {{r.glow}}"></span>
+</div>
+</sc-for>
+</div>
+<div style="display: flex; justify-content: space-around; gap: 12px; padding: 0 24px 0 8px">
+<sc-for list="{{regions}}" as="r" hint-placeholder-count="4"><span style="width: 76px; text-align: center; font-size: 13px; color: #C9D3DF">{{r.name}}</span></sc-for>
+</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #3DD6F5">{{hoverText}}</div>
+</div>
+</sc-if>
+<sc-if value="{{isTable}}" hint-placeholder-val="{{false}}">
+<div style="overflow-x: auto">
+<table style="width: 100%; border-collapse: collapse; font-size: 13px">
+<thead><tr style="color: #8B98A9; text-align: left"><th style="padding: 8px; border-bottom: 1px solid #1E2836; font-weight: 500">Region</th><th style="padding: 8px; border-bottom: 1px solid #1E2836; font-weight: 500; text-align: right">Crore</th><th style="padding: 8px; border-bottom: 1px solid #1E2836; font-weight: 500; text-align: right">Share</th></tr></thead>
+<tbody>
+<sc-for list="{{regions}}" as="r" hint-placeholder-count="4">
+<tr><td style="padding: 8px; border-bottom: 1px solid #151D29">{{r.name}}</td><td style="padding: 8px; border-bottom: 1px solid #151D29; text-align: right; font-family: 'JetBrains Mono', monospace">{{r.value}}</td><td style="padding: 8px; border-bottom: 1px solid #151D29; text-align: right; font-family: 'JetBrains Mono', monospace">{{r.share}}</td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+</sc-if>
+</section>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #7D8A9B"><span style="color: #3DD6F5">✓ numbers verified</span><span>4,718 tokens</span><span>9.8 s</span><button type="button" style="border: 0; background: transparent; color: #3DD6F5; padding: 0; font-size: 11px">View trace</button></div>
+</div>
+
+<div class="rise" style="align-self: flex-end; max-width: 80%; padding: 10px 14px; border-radius: 14px 14px 4px 14px; background: #16202D; border: 1px solid #243246; animation-delay: .2s">Did any purchase orders break the procurement policy?</div>
+
+<div class="rise" style="display: flex; flex-direction: column; gap: 12px; animation-delay: .3s">
+<div style="font-size: 15px">Yes. <strong>5 purchase orders</strong> broke the procurement policy: 3 were approved below the required level, and 2 had too few quotations.</div>
+<div style="overflow-x: auto; border-radius: 14px; border: 1px solid #1E2836; box-shadow: 0 18px 40px rgba(0,0,0,0.35)">
+<table style="width: 100%; border-collapse: collapse; font-size: 13px; background: #0D1219">
+<thead><tr style="color: #8B98A9; text-align: left"><th style="padding: 10px 12px; font-weight: 500">PO</th><th style="padding: 10px 12px; font-weight: 500; text-align: right">Amount (BDT)</th><th style="padding: 10px 12px; font-weight: 500">Approved by</th><th style="padding: 10px 12px; font-weight: 500">Rule broken</th></tr></thead>
+<tbody>
+<sc-for list="{{pos}}" as="p" hint-placeholder-count="5">
+<tr onMouseEnter="{{p.hover}}" style="border-top: 1px solid #151D29; background: {{p.rowBg}}; transition: background .2s"><td style="padding: 10px 12px; font-family: 'JetBrains Mono', monospace; color: #E6EDF5">PO {{p.id}}</td><td style="padding: 10px 12px; text-align: right; font-family: 'JetBrains Mono', monospace">{{p.amount}}</td><td style="padding: 10px 12px; color: #C9D3DF">{{p.by}}</td><td style="padding: 10px 12px"><span style="font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid {{p.border}}; color: {{p.color}}">{{p.rule}}</span></td></tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<div style="padding: 10px 12px; border-radius: 10px; background: #12151C; border: 1px dashed #2A3646; font-size: 13px; color: #C9D3DF">Not checked: vendor conflicts of interest and approved-vendor status. The order data has no fields for them.</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{chips}}" as="c" hint-placeholder-count="2">
+<button type="button" onClick="{{c.toggle}}" aria-expanded="{{c.open}}" class="lift" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid {{c.border}}; background: {{c.bg}}; color: #CFC6FF; font-size: 12px">{{c.label}}</button>
+</sc-for>
+<button type="button" class="lift" style="height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid #1E2836; background: transparent; color: #8B98A9; font-size: 12px">Other sections searched (10)</button>
+</div>
+<sc-if value="{{chipOpen}}" hint-placeholder-val="{{false}}">
+<div class="rise" style="padding: 12px 14px; border-radius: 12px; border: 1px solid #3F3770; background: #110F20; font-size: 13px; color: #D8D2FF; animation-duration: .25s">{{chipText}}</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 12px; font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #7D8A9B"><span style="color: #3DD6F5">✓ numbers and citations verified</span><span>34,112 tokens</span><span>30.9 s</span><span style="color: #3DD6F5">Trace open →</span></div>
+</div>
+
+<div class="rise" style="align-self: flex-end; max-width: 80%; padding: 10px 14px; border-radius: 14px 14px 4px 14px; background: #16202D; border: 1px solid #243246; animation-delay: .4s">Prepare a one-page sales review for management for Q3 2026.</div>
+
+<div style="perspective: 1200px">
+<section onMouseMove="{{cardMove}}" onMouseLeave="{{cardLeave}}" class="rise" style="border-radius: 18px; border: 1px solid {{cardBorder}}; background: #0D1219; overflow: hidden; transform: {{cardTransform}}; box-shadow: {{cardShadow}}; transition: transform .15s ease-out, box-shadow .3s; animation-delay: .5s">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 18px; background: {{cardHead}}; border-bottom: 1px solid #1E2836">
+<div style="display: flex; align-items: center; gap: 10px">
+<sc-if value="{{pending}}" hint-placeholder-val="{{true}}"><span class="pulse" style="width: 9px; height: 9px; border-radius: 50%; background: #F5B544"></span></sc-if>
+<sc-if value="{{decided}}" hint-placeholder-val="{{false}}"><span class="pop" style="width: 22px; height: 22px; border-radius: 50%; background: {{statusColor}}; display: flex; align-items: center; justify-content: center"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="{{statusIcon}}" stroke="#07090D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></sc-if>
+<span style="font-size: 13px; font-weight: 600; color: {{statusColor}}">{{statusText}}</span>
+</div>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8B98A9">rep_40240887a73f</span>
+</div>
+<div style="padding: 18px; display: flex; flex-direction: column; gap: 10px">
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 20px; font-weight: 600">Q3 2026 Sales Review</h2>
+<ul style="margin: 0; padding-left: 18px; color: #C9D3DF; display: flex; flex-direction: column; gap: 6px">
+<li>Total Q3 2026 revenue: 271.98 crore.</li>
+<li>Khulna · Building Materials reached 82.01% of target, 4.04 crore short.</li>
+<li>All other 11 division–region pairs met target (101.34% – 106.96%).</li>
+</ul>
+<sc-if value="{{pending}}" hint-placeholder-val="{{true}}">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding-top: 6px">
+<div style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 4px">
+<label for="note" style="font-size: 12px; color: #8B98A9">Note (optional)</label>
+<input id="note" placeholder="e.g. Share with the Khulna team" style="height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #2A3646; background: #07090D; color: #E6EDF5">
+</div>
+<button type="button" onClick="{{reject}}" class="lift" style="height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid #2A3646; background: transparent; color: #E6EDF5; font-weight: 600">Reject</button>
+<button type="button" onClick="{{approve}}" class="lift" style="height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: #F5B544; color: #1A1206; font-weight: 600; box-shadow: 0 4px 0 #8A6620">Approve report</button>
+</div>
+</sc-if>
+</div>
+</section>
+</div>
+
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 16px; border: 1px solid #2A5E6B; background: #0D1219; box-shadow: 0 0 0 4px rgba(61,214,245,0.06), 0 0 30px rgba(61,214,245,0.1)">
+<label for="ask2" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Ask BizPilot</label>
+<input id="ask2" placeholder="{{composerHint}}" style="flex: 1; min-width: 0; height: 40px; border: 0; background: transparent; color: #E6EDF5; outline: none">
+<button type="button" aria-label="Send" class="lift" style="width: 44px; height: 44px; border-radius: 12px; border: 0; background: #3DD6F5; box-shadow: 0 4px 0 #1B7E92; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 9h11M10 4.5L14.5 9 10 13.5" stroke="#07090D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+</div>
+</main>
+
+<aside style="flex: 1 1 340px; max-width: 420px; box-sizing: border-box; padding: 24px 20px; border-left: 1px solid #1E2836; background: #0A0E14; min-height: 1590px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 10px">
+<div>
+<h2 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 18px; font-weight: 600">Live agent run</h2>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #7D8A9B">request 02995a13 · move the mouse over the graph</div>
+</div>
+<button type="button" onClick="{{replay}}" class="lift" style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #2A5E6B; background: #0F2A31; color: #BFF3FD; font-size: 12px; display: flex; align-items: center; gap: 6px"><svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M3 2l7 4-7 4V2z" fill="#BFF3FD"/></svg>Replay</button>
+</div>
+
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px; background: #0D1219; border: 1px solid #1E2836; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: {{statusLineColor}}"><span class="{{statusDot}}" style="width: 8px; height: 8px; border-radius: 50%; background: {{statusLineColor}}; flex: none"></span>{{statusLine}}</div>
+
+<div onMouseMove="{{gMove}}" onMouseLeave="{{gLeave}}" style="align-self: center; padding: 18px 14px 30px; perspective: 900px">
+<div style="position: relative; width: 300px; height: 256px; transform-style: preserve-3d; transform: {{gTransform}}; transition: transform .2s ease-out">
+<div aria-hidden="true" style="position: absolute; left: -16px; right: -16px; top: -16px; bottom: -16px; border-radius: 18px; border: 1px solid #1E2836; background-color: #0B1017; background-image: linear-gradient(rgba(61,214,245,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(61,214,245,0.07) 1px, transparent 1px); background-size: 20px 20px; transform: translateZ(-24px); box-shadow: 0 30px 50px rgba(0,0,0,0.55)"></div>
+<div class="{{c0}}" style="position: absolute; left: 149px; top: 52px; width: 2px; height: 22px; background: {{l0}}"></div>
+<div style="position: absolute; left: 46px; top: 74px; width: 210px; height: 2px; background: #1E2836"></div>
+<div class="{{c1x}}" style="position: absolute; left: 46px; top: 74px; width: 104px; height: 2px; background: {{l1}}"></div>
+<div class="{{c1}}" style="position: absolute; left: 46px; top: 74px; width: 2px; height: 22px; background: {{l1}}"></div>
+<div class="{{c2}}" style="position: absolute; left: 149px; top: 74px; width: 2px; height: 22px; background: {{l2}}"></div>
+<div style="position: absolute; left: 254px; top: 74px; width: 2px; height: 22px; background: #1E2836"></div>
+<div class="{{c3}}" style="position: absolute; left: 46px; top: 160px; width: 2px; height: 22px; background: {{l3}}"></div>
+<div class="{{c3}}" style="position: absolute; left: 149px; top: 160px; width: 2px; height: 22px; background: {{l3}}"></div>
+<div style="position: absolute; left: 254px; top: 160px; width: 2px; height: 22px; background: #1E2836"></div>
+<div style="position: absolute; left: 46px; top: 182px; width: 210px; height: 2px; background: #1E2836"></div>
+<div class="{{c3x}}" style="position: absolute; left: 46px; top: 182px; width: 104px; height: 2px; background: {{l3}}"></div>
+<div class="{{c3}}" style="position: absolute; left: 149px; top: 182px; width: 2px; height: 22px; background: {{l3}}"></div>
+<sc-for list="{{nodes}}" as="n" hint-placeholder-count="5">
+<div class="node" style="position: absolute; left: {{n.x}}; top: {{n.y}}; width: 92px; height: {{n.h}}; box-sizing: border-box; border-radius: 12px; border: 1px solid {{n.border}}; background: {{n.bg}}; box-shadow: {{n.glow}}; transform: translateZ({{n.z}}); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center">
+<span style="font-size: 12px; font-weight: 600; color: {{n.text}}">{{n.name}}</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: {{n.sub}}">{{n.state}}</span>
+</div>
+</sc-for>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="font-size: 11px; letter-spacing: 1.2px; text-transform: uppercase; color: #7D8A9B; font-weight: 600">Trace</div>
+<sc-for list="{{trace}}" as="t" hint-placeholder-count="4">
+<div class="node" style="padding: 10px 12px; border-radius: 12px; border: 1px solid {{t.border}}; background: {{t.bg}}; box-shadow: {{t.glow}}; transform: translateX({{t.shift}}); display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 13px; font-weight: 600; color: {{t.color}}">{{t.agent}}</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #8B98A9">{{t.time}}</span></div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #A9B5C4">{{t.detail}}</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #7D8A9B">{{t.meta}}</div>
+</div>
+</sc-for>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+<div class="lift" style="padding: 12px; border-radius: 12px; border: 1px solid #1E2836; background: #0D1219"><div style="font-size: 11px; color: #7D8A9B">Total tokens</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 16px">34,112</div></div>
+<div class="lift" style="padding: 12px; border-radius: 12px; border: 1px solid #1E2836; background: #0D1219"><div style="font-size: 11px; color: #7D8A9B">Cached</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 16px">4,045</div></div>
+<div class="lift" style="padding: 12px; border-radius: 12px; border: 1px solid #1E2836; background: #0D1219"><div style="font-size: 11px; color: #7D8A9B">LLM / tool calls</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 16px">20 / 6</div></div>
+<div class="lift" style="padding: 12px; border-radius: 12px; border: 1px solid #1E2836; background: #0D1219"><div style="font-size: 11px; color: #7D8A9B">Total time</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 16px">30.9 s</div></div>
+</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"tiltStrength":{"editor":"range","default":14,"min":0,"max":30,"step":1,"unit":"°"},"$preview":{"width":1440,"height":1660}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { step: 5, mode: 'bar', hover: 0, row: -1, chip: -1, decision: null, g: null, card: null, p: 0 };
+    this.timers = [];
+  }
+  componentDidMount() {
+    const start = Date.now();
+    const tick = () => {
+      const t = Math.min(1, (Date.now() - start) / 1000);
+      this.setState({ p: 1 - Math.pow(1 - t, 3) });
+      if (t < 1) this.raf = requestAnimationFrame(tick);
+    };
+    this.raf = requestAnimationFrame(tick);
+  }
+  componentWillUnmount() { this.timers.forEach(clearTimeout); cancelAnimationFrame(this.raf); }
+  replay() {
+    this.timers.forEach(clearTimeout);
+    this.timers = [];
+    this.setState({ step: 1 });
+    [2, 3, 4, 5].forEach((s, i) => this.timers.push(setTimeout(() => this.setState({ step: s }), 1300 * (i + 1))));
+  }
+  renderVals() {
+    const s = this.state.step;
+    const cyan = '#3DD6F5';
+    const k = this.props.tiltStrength ?? 14;
+    const st = (at) => s === at ? 'active' : (s > at ? 'done' : 'idle');
+    const look = (state, color) => state === 'active'
+      ? { border: cyan, bg: '#0F2A31', glow: '0 0 0 1px #3DD6F5, 0 0 26px rgba(61,214,245,0.55), 0 18px 24px rgba(0,0,0,0.6)', text: '#E6EDF5', sub: cyan, z: '40px' }
+      : state === 'done'
+        ? { border: color, bg: '#0D1219', glow: '0 10px 18px rgba(0,0,0,0.55)', text: '#E6EDF5', sub: '#8B98A9', z: '16px' }
+        : { border: '#1E2836', bg: '#0A0E14', glow: 'none', text: '#7D8A9B', sub: '#5E6B7C', z: '0px' };
+    const defs = [
+      { name: 'Supervisor', at: 1, color: '#E6EDF5', x: '104px', y: '0px', h: '52px' },
+      { name: 'Doc agent', at: 2, color: '#A594FF', x: '0px', y: '96px', h: '64px' },
+      { name: 'Data agent', at: 3, color: cyan, x: '104px', y: '96px', h: '64px' },
+      { name: 'Report', at: 99, color: '#F5B544', x: '208px', y: '96px', h: '64px' },
+      { name: 'Final answer', at: 4, color: '#E6EDF5', x: '104px', y: '204px', h: '52px' }
+    ];
+    const nodes = defs.map((d) => {
+      const state = d.at === 99 ? 'not used' : st(d.at);
+      return Object.assign({ name: d.name, x: d.x, y: d.y, h: d.h, state: state }, look(d.at === 99 ? 'idle' : state, d.color));
+    });
+    const lit = (on) => on ? cyan : '#1E2836';
+    const g = this.state.g;
+    const gTransform = g
+      ? 'rotateX(' + (24 - g.y * k).toFixed(1) + 'deg) rotateY(' + (g.x * k * 1.4).toFixed(1) + 'deg)'
+      : 'rotateX(24deg) rotateY(-8deg)';
+    const lines = ['Supervisor planning: doc → data', 'Doc agent: doc_search ×3 (§3.1, §4.1 …)', 'Data agent: sql_query, one rule per query', 'Final answer: checking numbers and citations', 'Done · 30.9 s · all checks passed'];
+    const traceDefs = [
+      { at: 1, agent: 'Supervisor', color: '#E6EDF5', time: '0.4 s', detail: 'plan: doc → data', meta: 'gpt-oss-20b · 996 tok' },
+      { at: 2, agent: 'Doc agent', color: '#A594FF', time: '12.0 s', detail: 'doc_search ×3 · 13 sections', meta: 'gpt-oss-20b · 6,237 tok' },
+      { at: 3, agent: 'Data agent', color: cyan, time: '12.5 s', detail: 'sql_query ×3 · 5 violating rows', meta: '120b → qwen → gemini · 24,288 tok' },
+      { at: 4, agent: 'Final answer', color: '#E6EDF5', time: '1.5 s', detail: 'verified · 0 flagged', meta: 'gpt-oss-120b · 2,591 tok' }
+    ];
+    const total = 641.585;
+    const p = this.state.p;
+    const regions = [['Chattogram', 257.63], ['Dhaka', 204.21], ['Khulna', 102.72], ['Sylhet', 77.02]].map((r, i) => {
+      const on = this.state.hover === i;
+      return {
+        name: r[0], value: r[1].toFixed(2), share: (r[1] / total * 100).toFixed(1) + '%',
+        h: Math.round(r[1] / 257.63 * 170 * p) + 'px', lift: on ? '-8px' : '0px',
+        front: on ? cyan : '#2C6A78', top: on ? '#9BEFFC' : '#3E8D9E', side: on ? '#1E9DB5' : '#1B4550',
+        glow: on ? '0 0 26px rgba(61,214,245,0.45)' : 'none', label: on ? '#E6EDF5' : '#8B98A9',
+        hover: () => this.setState({ hover: i })
+      };
+    });
+    const h = regions[this.state.hover];
+    const bar = this.state.mode === 'bar';
+    const dec = this.state.decision;
+    const red = { border: '#FF8A4C', color: '#FFB08A' };
+    const amb = { border: '#F5B544', color: '#F8CD7A' };
+    const poDefs = [
+      Object.assign({ id: '61', amount: '6,85,000', by: 'Manager', rule: '§3.1 needs Director' }, red),
+      Object.assign({ id: '113', amount: '12,40,000', by: 'Manager', rule: '§3.1 needs Director' }, red),
+      Object.assign({ id: '169', amount: '7,95,500', by: 'Manager', rule: '§3.1 needs Director' }, red),
+      Object.assign({ id: '81', amount: '3,20,000', by: 'Head of Division', rule: '§4.1 only 2 quotations' }, amb),
+      Object.assign({ id: '152', amount: '4,45,000', by: 'Head of Division', rule: '§4.1 only 1 quotation' }, amb)
+    ];
+    const chipDefs = [
+      { label: 'Procurement Policy · §3.1 Approval limits', text: '§3.1 Approval limits: up to 1,00,000 BDT – Manager; 1,00,001 to 5,00,000 BDT – Head of Division; above 5,00,000 BDT – Director.' },
+      { label: 'Procurement Policy · §4.1 Three-quotation rule', text: '§4.1 Three-quotation rule: every order above 2,00,000 BDT needs three written quotations before the purchase order is approved.' }
+    ];
+    const card = this.state.card;
+    return {
+      nodes: nodes, gTransform: gTransform,
+      gMove: (e) => { const r = e.currentTarget.getBoundingClientRect(); this.setState({ g: { x: (e.clientX - r.left) / r.width - 0.5, y: (e.clientY - r.top) / r.height - 0.5 } }); },
+      gLeave: () => this.setState({ g: null }),
+      l0: lit(s >= 2), l1: lit(s >= 2), l2: lit(s >= 3), l3: lit(s >= 4),
+      c0: s === 2 || s === 3 ? 'flowY' : '', c1: s === 2 ? 'flowY' : '', c1x: s === 2 ? 'flowX' : '',
+      c2: s === 3 ? 'flowY' : '', c3: s === 4 ? 'flowY' : '', c3x: s === 4 ? 'flowX' : '',
+      statusLine: lines[Math.min(s, 5) - 1],
+      statusLineColor: s === 5 ? '#8B98A9' : cyan,
+      statusDot: s === 5 ? '' : 'pulse',
+      replay: () => this.replay(),
+      trace: traceDefs.map((t) => Object.assign({}, t, s === t.at
+        ? { border: cyan, bg: '#0F2A31', glow: '0 0 22px rgba(61,214,245,0.25)', shift: '6px' }
+        : { border: '#1E2836', bg: '#0D1219', glow: 'none', shift: '0px' })),
+      regions: regions,
+      hoverText: h.name + ' · ' + h.value + ' crore · ' + h.share + ' of Textiles revenue',
+      isBar: bar, isTable: !bar,
+      showBar: () => this.setState({ mode: 'bar' }),
+      showTable: () => this.setState({ mode: 'table' }),
+      barBorder: bar ? '#2A5E6B' : '#1E2836', barBg: bar ? '#0F2A31' : 'transparent',
+      tableBorder: bar ? '#1E2836' : '#2A5E6B', tableBg: bar ? 'transparent' : '#0F2A31',
+      pos: poDefs.map((d, i) => Object.assign({}, d, { rowBg: this.state.row === i ? '#121C28' : 'transparent', hover: () => this.setState({ row: i }) })),
+      chips: chipDefs.map((c, i) => ({ label: c.label, open: this.state.chip === i, border: this.state.chip === i ? '#A594FF' : '#3F3770', bg: this.state.chip === i ? '#231D45' : '#17142B', toggle: () => this.setState({ chip: this.state.chip === i ? -1 : i }) })),
+      chipOpen: this.state.chip >= 0,
+      chipText: this.state.chip >= 0 ? chipDefs[this.state.chip].text : '',
+      cardMove: (e) => { const r = e.currentTarget.getBoundingClientRect(); this.setState({ card: { x: (e.clientX - r.left) / r.width - 0.5, y: (e.clientY - r.top) / r.height - 0.5 } }); },
+      cardLeave: () => this.setState({ card: null }),
+      cardTransform: card ? 'rotateX(' + (-card.y * 5).toFixed(2) + 'deg) rotateY(' + (card.x * 6).toFixed(2) + 'deg) translateZ(8px)' : 'rotateX(0deg) rotateY(0deg)',
+      cardShadow: card ? '0 30px 60px rgba(0,0,0,0.6), 0 0 34px rgba(245,181,68,0.14)' : '0 18px 40px rgba(0,0,0,0.35)',
+      pending: dec === null, decided: dec !== null,
+      statusText: dec === null ? 'Report awaiting your approval' : (dec === 'approved' ? 'Approved · saved to Neon' : 'Rejected · not sent'),
+      statusColor: dec === null ? '#F5B544' : (dec === 'approved' ? cyan : '#FF8A4C'),
+      statusIcon: dec === 'approved' ? 'M2.5 6.5l2.5 2.5 4.5-5' : 'M3 3l6 6M9 3l-6 6',
+      cardBorder: dec === null ? '#5A4A1F' : '#1E2836',
+      cardHead: dec === null ? '#17130A' : '#0D1219',
+      approve: () => this.setState({ decision: 'approved' }),
+      reject: () => this.setState({ decision: 'rejected' }),
+      composerHint: dec === null ? 'Approve or reject the report to continue' : 'Ask a follow-up…'
+    };
+  }
+}
+</script>
+</body>
+</html>

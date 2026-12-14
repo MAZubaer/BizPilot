@@ -26,6 +26,11 @@ import pandas as pd
 
 from app import config
 from app.periods import data_months, last_full_quarter
+# Procurement policy rules: one copy in app/ (also used by GET /api/kpis), must match the policy text.
+from app.procurement_rules import (
+    HEAD_LIMIT_BDT, MANAGER_LIMIT_BDT, QUOTATION_THRESHOLD_BDT, ROLE_RANK, po_rule_violations,
+    po_rules_broken, related_orders, required_approver,
+)
 
 SEED = 42
 
@@ -75,15 +80,6 @@ FALLING_THRESHOLD_PCT = config.FALLING_THRESHOLD_PCT  # "falling" = lost more th
 ROW_NOISE = 0.04            # +/-4% random noise per sales row, so charts look natural
 REALISED_PRICE = (0.97, 1.02)  # discounts and price changes around the list price
 
-# --------------------------------------------------------------------------------------
-# Procurement policy rules (must match data/policies/procurement_policy.md)
-# --------------------------------------------------------------------------------------
-ROLE_RANK = {"Manager": 1, "Head of Division": 2, "Director": 3}
-MANAGER_LIMIT_BDT = 100_000        # Section 3.1: up to BDT 1,00,000 -> Manager
-HEAD_LIMIT_BDT = 500_000           # Section 3.1: up to BDT 5,00,000 -> Head of Division
-QUOTATION_THRESHOLD_BDT = 200_000  # Section 4.1: above BDT 2,00,000 -> three quotations
-MIN_QUOTATIONS = 3
-SPLIT_WINDOW_DAYS = 30             # Section 3.4: same vendor within 30 days = one order
 
 N_PURCHASE_ORDERS = 200
 
@@ -155,61 +151,8 @@ CREATE TABLE purchase_orders (
 
 
 # --------------------------------------------------------------------------------------
-# Procurement rules (used for generating compliant POs AND for finding violations)
+# Procurement: no split orders in the generated data (the rules are in app/procurement_rules.py)
 # --------------------------------------------------------------------------------------
-def required_approver(amount_bdt: float) -> str:
-    if amount_bdt <= MANAGER_LIMIT_BDT:
-        return "Manager"
-    if amount_bdt <= HEAD_LIMIT_BDT:
-        return "Head of Division"
-    return "Director"
-
-
-def po_rules_broken(amount_bdt: float, approved_by_role: str, quotations: int) -> list[str]:
-    """Return the policy rules this purchase order breaks (empty list = compliant)."""
-    broken = []
-    # A higher role may approve (Section 3.3); a lower role may not.
-    if ROLE_RANK[approved_by_role] < ROLE_RANK[required_approver(amount_bdt)]:
-        broken.append("approval_level")
-    if amount_bdt > QUOTATION_THRESHOLD_BDT and quotations < MIN_QUOTATIONS:
-        broken.append("three_quotations")
-    return broken
-
-
-def related_orders(rows: list[tuple]) -> list[list[tuple]]:
-    """Section 3.4: chains of orders to the same vendor, each within 30 days of the one before.
-    This is the strictest reading of "related orders within 30 days": every order's +-30-day
-    window and every same-month group lies inside one chain. rows: (id, date, division_id,
-    vendor, amount, role, quotations)."""
-    chains, last = [], None
-    for row in sorted(rows, key=lambda r: (r[3], r[1], r[0])):
-        if last and last[3] == row[3] and \
-                (date.fromisoformat(row[1]) - date.fromisoformat(last[1])).days <= SPLIT_WINDOW_DAYS:
-            chains[-1].append(row)
-        else:
-            chains.append([row])
-        last = row
-    return chains
-
-
-def po_rule_violations(rows: list[tuple]) -> dict[str, set[int]]:
-    """Every rule that can be checked from purchase_orders -> ids of the orders that break it."""
-    own_limit = {"Manager": MANAGER_LIMIT_BDT, "Head of Division": HEAD_LIMIT_BDT, "Director": math.inf}
-    found = {"3.1": set(), "3.3": set(), "3.4": set(), "4.1": set()}
-    for po_id, _date, _div, _vendor, amount, role, quotations in rows:
-        if ROLE_RANK[role] < ROLE_RANK[required_approver(amount)]:
-            found["3.1"].add(po_id)            # approver below the level for the order value
-        if amount > own_limit[role]:
-            found["3.3"].add(po_id)            # approved above the approver's own limit
-        if amount > QUOTATION_THRESHOLD_BDT and quotations < MIN_QUOTATIONS:
-            found["4.1"].add(po_id)            # fewer than three quotations
-    for chain in related_orders(rows):         # related orders below their combined level
-        needed = ROLE_RANK[required_approver(sum(r[4] for r in chain))]
-        if len(chain) > 1:
-            found["3.4"] |= {r[0] for r in chain if ROLE_RANK[r[5]] < needed}
-    return found
-
-
 def apply_no_splitting(rows: list[tuple], planted_ids: set[int]) -> list[tuple]:
     """Raise the approver of every non-planted order to the level its related orders need
     together (Section 3.4; a higher approver is allowed by Section 3.3). Draws no random

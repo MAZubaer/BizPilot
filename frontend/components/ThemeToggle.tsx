@@ -11,7 +11,7 @@ type Theme = "light" | "dark";
 export default function ThemeToggle() {
   // Browser-only component (inside the app shell), so the document is available here.
   const [theme, setTheme] = useState<Theme>(() =>
-    document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
+    document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark",   // dark is the default
   );
 
   function toggle() {

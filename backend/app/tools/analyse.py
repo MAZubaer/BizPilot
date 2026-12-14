@@ -223,6 +223,15 @@ def op_trend(df, req):
     return table, summary
 
 
+def avg_monthly_growth_pct(values) -> float | None:
+    """Average monthly growth in % from a log-linear fit (needs 3+ positive months, else None)."""
+    s = np.asarray(values, dtype=float)
+    if len(s) <= 2 or not (s > 0).all():
+        return None
+    slope = np.polyfit(np.arange(len(s)), np.log(s), 1)[0]
+    return (math.exp(slope) - 1) * 100
+
+
 def _series_summary(name: str, months: pd.Series, values: pd.Series, metric: str) -> str:
     """Total, first-to-last change, average monthly growth, peak and lowest month of one series.
     A series whose peak is far above its median month is flagged as seasonal: there the log-linear
@@ -233,9 +242,9 @@ def _series_summary(name: str, months: pd.Series, values: pd.Series, metric: str
     text = f"{name}: total {_amount(s.sum(), metric)}"
     if s[0]:
         text += f", first-to-last {(s[-1] / s[0] - 1) * 100:+.2f}%"
-    if len(s) > 2 and (s > 0).all():  # average monthly growth from a log-linear fit
-        slope = np.polyfit(np.arange(len(s)), np.log(s), 1)[0]
-        text += f", avg {(math.exp(slope) - 1) * 100:+.2f}%/month"
+    growth = avg_monthly_growth_pct(s)
+    if growth is not None:
+        text += f", avg {growth:+.2f}%/month"
     text += (f", peak {months.iloc[peak]} ({_amount(s[peak], metric)}), "
              f"lowest {months.iloc[low]} ({_amount(s[low], metric)})")
     median = float(np.median(s))

@@ -1,84 +1,71 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
-/* Dark mode follows the data-theme attribute on <html> (set before paint by the script in layout.tsx). */
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+/* Dark is the default theme; data-theme="light" on <html> (set before paint by layout.tsx) switches. */
+@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
 
-/* Colour tokens. Text colours keep at least 4.5:1 contrast on their surfaces in both themes. */
+/* Older token names used by components that are not restyled yet: aliases of the new palette.
+   Each stage moves components to the new names; remove these when nothing uses them. */
 :root {
-  color-scheme: light;
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #f0f2f5;
-  --border: #dfe3e8;
-  --fg: #151a21;
-  --muted: #566070;
-  --accent: #2357d6;
-  --on-accent: #ffffff;
-  --accent-text: #1f4fc4;
-  --accent-soft: #eaf0ff;
-  --focus: #2357d6;
-  --warn-bg: #fff6e5;
-  --warn-fg: #7a4a00;
-  --warn-border: #f0d49a;
-  --danger-bg: #fdeded;
-  --danger-fg: #a11d1d;
-  --danger-border: #f2c1c1;
-  --ok-bg: #e8f6ee;
-  --ok-fg: #165c35;
-  --ok-border: #b9e2c9;
-  /* Chart series: the validated reference palette (fixed order, light steps). */
-  --series-1: #257de0;
-  --series-2: #f47230;
-  --series-3: #00b894;
-  --series-4: #f2a600;
-  --series-5: #ee7fac;
-  --series-6: #008a17;
-  --series-7: #6a4ce2;
-  --series-8: #ec4647;
-  --grid: #e6e9ee;
+  --surface: var(--panel);
+  --surface-2: var(--raised);
+  --fg: var(--text);
+  --accent: var(--cyan);
+  --on-accent: var(--on-cyan);
+  --accent-text: var(--cyan);
+  --accent-soft: var(--cyan-bg);
+  --focus: var(--cyan);
+  --warn-bg: var(--amber-bg);
+  --warn-fg: var(--amber-text);
+  --warn-border: var(--amber-border);
+  --danger-bg: var(--orange-bg);
+  --danger-fg: var(--orange-text);
+  --danger-border: var(--orange-border);
+  --ok-bg: var(--cyan-bg);
+  --ok-fg: var(--cyan-text);
+  --ok-border: var(--cyan-border);
 }
 
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0e1116;
-  --surface: #161a21;
-  --surface-2: #1e232c;
-  --border: #2d333d;
-  --fg: #e7eaef;
-  --muted: #9ba5b4;
-  --accent: #2f63e0;
-  --on-accent: #ffffff;
-  --accent-text: #93b4ff;
-  --accent-soft: #1b2640;
-  --focus: #93b4ff;
-  --warn-bg: #2a2111;
-  --warn-fg: #f3c46d;
-  --warn-border: #5a4520;
-  --danger-bg: #2c1617;
-  --danger-fg: #ff9c9c;
-  --danger-border: #5d2a2b;
-  --ok-bg: #12261a;
-  --ok-fg: #82d9a5;
-  --ok-border: #24503a;
-  /* Same eight hues, stepped for the dark surface. */
-  --series-1: #338ced;
-  --series-2: #e76624;
-  --series-3: #00a888;
-  --series-4: #d28e05;
-  --series-5: #e24d8b;
-  --series-6: #0aac23;
-  --series-7: #9887ef;
-  --series-8: #eb6263;
-  --grid: #262c35;
-}
-
+/* Tailwind names for the tokens (bg-panel, text-muted, border-cyan-border, rounded-card, shadow-lift...).
+   Spacing stays Tailwind's 4 px scale (p-1 = 4px, p-4 = 16px). */
 @theme inline {
   --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-raised: var(--raised);
+  --color-bubble: var(--bubble);
+  --color-bubble-border: var(--bubble-border);
+  --color-row-hover: var(--row-hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-muted: var(--muted);
+  --color-dim: var(--dim);
+  --color-cyan: var(--cyan);
+  --color-violet: var(--violet);
+  --color-amber: var(--amber);
+  --color-orange: var(--orange);
+  --color-on-cyan: var(--on-cyan);
+  --color-on-amber: var(--on-amber);
+  --color-cyan-bg: var(--cyan-bg);
+  --color-cyan-border: var(--cyan-border);
+  --color-cyan-text: var(--cyan-text);
+  --color-violet-bg: var(--violet-bg);
+  --color-violet-border: var(--violet-border);
+  --color-violet-text: var(--violet-text);
+  --color-amber-bg: var(--amber-bg);
+  --color-amber-border: var(--amber-border);
+  --color-amber-text: var(--amber-text);
+  --color-orange-bg: var(--orange-bg);
+  --color-orange-border: var(--orange-border);
+  --color-orange-text: var(--orange-text);
+
+  /* legacy names (see the aliases above) */
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
-  --color-border: var(--border);
   --color-fg: var(--fg);
-  --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-on-accent: var(--on-accent);
   --color-accent-text: var(--accent-text);
@@ -92,50 +79,142 @@
   --color-ok-bg: var(--ok-bg);
   --color-ok-fg: var(--ok-fg);
   --color-ok-border: var(--ok-border);
-  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  /* next/font sets --font-inter, --font-space-grotesk and --font-jetbrains-mono (layout.tsx) */
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-display: var(--font-space-grotesk), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, "Cascadia Mono", Consolas, monospace;
+
+  --radius-btn: var(--r-btn);
+  --radius-tile: var(--r-tile);
+  --radius-card: var(--r-card);
+  --radius-panel: var(--r-panel);
+
+  --shadow-card: var(--depth-card);
+  --shadow-lift: var(--depth-lift);
+  --shadow-tilt: var(--depth-tilt);
+  --shadow-pop: var(--depth-pop);
+  --shadow-composer: var(--depth-composer);
+  --shadow-node: var(--depth-node);
+  --shadow-node-active: var(--depth-node-active);
 }
 
 body {
   background: var(--bg);
-  color: var(--fg);
+  color: var(--text);
   font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
 }
+
+/* Headings use Space Grotesk; numbers, ids, models and tokens use JetBrains Mono. */
+h1, h2, h3, .font-display { font-family: var(--font-display); letter-spacing: -0.01em; }
+/* Tabular digits keep a count-up from changing the width (no layout shift). */
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* One visible focus ring for every interactive element (keyboard users). */
 :focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
 
-/* Markdown answers and report previews (react-markdown output). */
-.md {
-  line-height: 1.6;
-  overflow-wrap: anywhere;
+/* ---------------------------------------------------------------- motion
+   rise  : fade-up entrance; stagger with style="--i: 2" (70 ms per step)
+   pop   : quick scale-in (palette, badges); pop-badge overshoots for ✓ / ✕
+   pulse : live dot; set --pulse-color for amber or orange dots
+   lift  : hover / keyboard-focus raise with a cyan glow
+   flow-x / flow-y : animated dashed connector (agent graph)
+   spin  : 3D rotateY (logo)
+   drift : the hero's perspective grid floor moving slowly
+   tilt  : 3D card tilt; useTilt() writes --rx, --ry, --gx, --gy on the element
+   All of it is switched off under prefers-reduced-motion (bottom of this file). */
+
+@keyframes bp-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes bp-pop { from { opacity: 0; transform: scale(0.96) translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes bp-pop-badge { 0% { opacity: 0; transform: scale(0.6); } 70% { transform: scale(1.12); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes bp-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 var(--pulse-color, var(--cyan-glow)); }
+  50% { box-shadow: 0 0 0 7px transparent; }
 }
+@keyframes bp-flow-x { to { background-position: 12px 0; } }
+@keyframes bp-flow-y { to { background-position: 0 12px; } }
+@keyframes bp-spin { to { transform: rotateY(360deg); } }
+@keyframes bp-drift { to { background-position: 0 48px, 0 0; } }
+
+.anim-rise { animation: bp-rise 0.6s ease-out both; animation-delay: calc(var(--i, 0) * 70ms); }
+.anim-pop { animation: bp-pop 0.22s ease-out both; }
+.anim-pop-badge { animation: bp-pop-badge 0.4s ease-out both; }
+.anim-pulse { animation: bp-pulse 1.8s ease-in-out infinite; }
+.anim-spin { animation: bp-spin 9s linear infinite; transform-style: preserve-3d; }
+.anim-drift { animation: bp-drift 4s linear infinite; }
+.flow-x {
+  background: repeating-linear-gradient(to right, var(--cyan) 0 6px, transparent 6px 12px) !important;
+  animation: bp-flow-x 0.45s linear infinite;
+}
+.flow-y {
+  background: repeating-linear-gradient(to bottom, var(--cyan) 0 6px, transparent 6px 12px) !important;
+  animation: bp-flow-y 0.45s linear infinite;
+}
+
+.lift { transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s; }
+.lift:hover, .lift:focus-visible {
+  transform: translateY(-3px);
+  border-color: var(--cyan-border);
+  box-shadow: var(--depth-lift), 0 0 22px var(--cyan-glow-soft);
+}
+
+/* 3D tilt: the element sits in a perspective parent; the glare follows the pointer. */
+.tilt {
+  position: relative;
+  transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(var(--tz, 0px));
+  transition: transform 0.12s ease-out, box-shadow 0.2s;
+  will-change: transform;
+}
+.tilt::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--gx, 50%) var(--gy, 50%), var(--cyan-glow-soft), transparent 55%);
+  opacity: var(--glare, 0);
+  transition: opacity 0.2s;
+}
+.tilt[data-tilting="true"] { box-shadow: var(--depth-tilt); }
+.tilt:focus-visible { --tz: 10px; box-shadow: var(--depth-tilt); }
+
+/* Touch screens get no tilt (there is no pointer to follow). */
+@media (hover: none), (pointer: coarse) {
+  .tilt { transform: none; }
+  .tilt::after { display: none; }
+}
+
+/* ---------------------------------------------------------------- markdown
+   react-markdown output in answers and report previews. Tables look like the mockup's PO table. */
+.md { line-height: 1.6; overflow-wrap: anywhere; }
 .md > * + * { margin-top: 0.6rem; }
-.md h1 { font-size: 1.25rem; font-weight: 650; }
-.md h2 { font-size: 1.1rem; font-weight: 650; margin-top: 1rem; }
-.md h3 { font-size: 1rem; font-weight: 650; margin-top: 0.8rem; }
+.md h1 { font-size: 1.25rem; font-weight: 600; }
+.md h2 { font-size: 1.1rem; font-weight: 600; margin-top: 1rem; }
+.md h3 { font-size: 1rem; font-weight: 600; margin-top: 0.8rem; }
 .md ul { list-style: disc; padding-left: 1.25rem; }
 .md ol { list-style: decimal; padding-left: 1.25rem; }
 .md li + li { margin-top: 0.2rem; }
-.md strong { font-weight: 650; }
-.md a { color: var(--accent-text); text-decoration: underline; }
-.md code {
-  font-size: 0.85em;
-  background: var(--surface-2);
-  border-radius: 4px;
-  padding: 0.1rem 0.3rem;
-}
-.md pre { background: var(--surface-2); border-radius: 8px; padding: 0.75rem; overflow-x: auto; }
-.md blockquote { border-left: 3px solid var(--border); padding-left: 0.75rem; color: var(--muted); }
+.md strong { font-weight: 600; color: var(--text); }
+.md a { color: var(--cyan); text-decoration: underline; }
+.md code { font-family: var(--font-mono); font-size: 0.85em; background: var(--raised); border-radius: 4px; padding: 0.1rem 0.3rem; }
+.md pre { background: var(--raised); border-radius: 8px; padding: 0.75rem; overflow-x: auto; }
+.md blockquote { border-left: 3px solid var(--border-strong); padding-left: 0.75rem; color: var(--muted); }
 .md hr { border-color: var(--border); }
-.md .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; }
-.md table { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
-.md th { background: var(--surface-2); font-weight: 600; text-align: left; }
-.md th, .md td { padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.md tr:last-child td { border-bottom: 0; }
+.md .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-tile); box-shadow: var(--depth-card); }
+.md table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; font-variant-numeric: tabular-nums; background: var(--panel); }
+.md th { color: var(--muted); font-weight: 500; text-align: left; }
+.md th, .md td { padding: 0.6rem 0.75rem; white-space: nowrap; }
+.md tbody tr { border-top: 1px solid var(--border); transition: background 0.2s; }
+.md tbody tr:hover { background: var(--row-hover); }
 
+/* ---------------------------------------------------------------- reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .tilt { transform: none !important; }
+  .lift:hover, .lift:focus-visible { transform: none; }
 }
