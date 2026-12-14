@@ -214,7 +214,7 @@ def eval_files(tmp_path, monkeypatch):
     class FakeReal(run_eval.DryRunner):
         mode = "real"
     monkeypatch.setattr(run_eval, "RealRunner", FakeReal)
-    monkeypatch.setattr(run_eval, "git_version", lambda: {"commit": "abc1234", "dirty": True})
+    monkeypatch.setattr(run_eval, "code_version", lambda: {"commit": "abc1234", "dirty": True, "app_hash": "a1b2c3d4e5f6"})
     return tmp_path
 
 
@@ -228,9 +228,11 @@ def test_fresh_starts_a_new_results_file_and_records_the_code_version(eval_files
     assert json.loads((eval_files / "results_previous.json").read_text(encoding="utf-8")) == old
     new = json.loads((eval_files / "results.json").read_text(encoding="utf-8"))
     [run] = new["runs"]
-    assert run["code"] == {"commit": "abc1234", "dirty": True} and run["scenarios"][0]["code"]["commit"] == "abc1234"
+    assert run["code"] == {"commit": "abc1234", "dirty": True, "app_hash": "a1b2c3d4e5f6"}
+    assert run["scenarios"][0]["code"]["app_hash"] == "a1b2c3d4e5f6"
     md = (eval_files / "results.md").read_text(encoding="utf-8")
-    assert "Code: abc1234 + uncommitted changes (1 scenario)" in md and "more than one code version" not in md
+    assert "Code: commit abc1234 + uncommitted changes, app a1b2c3d4e5f6 (1 scenario)" in md
+    assert "more than one version" not in md
     # Without --fresh the next run is added to the same file.
     assert run_eval.main(["--only", "S01", "--pause", "0"]) == 0
     assert len(json.loads((eval_files / "results.json").read_text(encoding="utf-8"))["runs"]) == 2
@@ -242,11 +244,51 @@ def test_fresh_cannot_be_combined_with_dry_run_or_resume(eval_files):
     assert not (eval_files / "results_previous.json").exists()
 
 
-def test_results_md_warns_when_results_mix_code_versions():
-    from eval.run_eval import code_line, git_version
-    one = {"commit": "abc1234", "dirty": False}
-    assert code_line([{"code": one}, {"code": one}]) == "Code: abc1234 (2 scenarios)"
-    mixed = code_line([{"code": one}, {}])
-    assert "abc1234 (1 scenario); unknown (1 scenario)" in mixed and "use --fresh" in mixed
-    version = git_version()                      # this checkout (or None outside git)
-    assert set(version) == {"commit", "dirty"}
+def test_results_md_warns_only_when_the_app_code_differs():
+    from eval.run_eval import code_line
+    a1 = {"commit": "abc1234", "dirty": False, "app_hash": "aaaaaaaaaaaa"}
+    a1_later = {"commit": "def5678", "dirty": True, "app_hash": "aaaaaaaaaaaa"}   # only eval code changed
+    b = {"commit": "def5678", "dirty": True, "app_hash": "bbbbbbbbbbbb"}
+    assert code_line([{"code": a1}, {"code": a1}]) == "Code: commit abc1234, app aaaaaaaaaaaa (2 scenarios)"
+    same_app = code_line([{"code": a1}, {"code": a1_later}])
+    assert "more than one version" not in same_app
+    assert same_app == ("Code: commit abc1234, app aaaaaaaaaaaa; commit def5678 + uncommitted changes, "
+                        "app aaaaaaaaaaaa (2 scenarios)")
+    mixed = code_line([{"code": a1}, {"code": b}, {}])                # {} = a result from before app_hash
+    assert "(1 scenario) | commit def5678" in mixed and "app unknown (1 scenario)" in mixed
+    assert "more than one version of backend/app/" in mixed and "use --fresh" in mixed
+
+
+def test_app_hash_follows_the_app_files_only(tmp_path, monkeypatch):
+    from eval import run_eval
+    app = tmp_path / "app"
+    (app / "agents" / "__pycache__").mkdir(parents=True)
+    (app / "config.py").write_text("X = 1\n")
+    (app / "agents" / "__pycache__" / "x.pyc").write_bytes(b"1")
+    monkeypatch.setattr(run_eval, "APP_DIR", app)
+    first = run_eval.app_hash()
+    assert len(first) == 12 and run_eval.app_hash() == first                # deterministic
+    (app / "agents" / "__pycache__" / "x.pyc").write_bytes(b"2")
+    assert run_eval.app_hash() == first                                    # bytecode does not count
+    (app / "config.py").write_text("X = 2\n")
+    assert run_eval.app_hash() != first                                    # app code does
+
+
+def test_code_version_of_this_checkout():
+    from eval.run_eval import code_version
+    version = code_version()                     # commit is None outside a git checkout
+    assert set(version) == {"commit", "dirty", "app_hash"} and len(version["app_hash"]) == 12
+
+
+D07_ANSWER = ("- BDT 12,40,000 (12.40 lakh) \u2013 order 113, 2026\u201103\u201109, Division 2, vendor Hijol Machinery Services  \n"
+              "- BDT 7,95,500 (7.96 lakh) \u2013 order 169, 2026\u201108\u201121, Division 3, vendor Doyel Flexible Packaging  \n"
+              "- BDT 6,85,000 (6.85 lakh) \u2013 order 61, 2025\u201108\u201114, Division 1, vendor Tarabari Machinery Works")
+
+
+def test_order_ids_in_d07s_real_answer_are_found():
+    assert po_ids(D07_ANSWER) == {113, 169, 61}
+    assert po_ids("See order #113 and Order 61.") == {113, 61}
+    assert po_ids("order 113, 12 quotations") == {113}                      # one id after 'order'
+    d07 = next(s for s in load_scenarios() if s["id"] == "D07")
+    result = score_text(D07_ANSWER, d07, DOCS)
+    assert result["correct"] is True, result["reasons"]                     # ids found, no other POs named

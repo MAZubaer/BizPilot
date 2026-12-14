@@ -355,3 +355,8 @@ def test_numbers_from_the_question_and_original_request_count_as_evidence(fake_l
 def test_target_answers_must_give_revenue_target_and_attainment():
     assert "give its revenue, its target and its attainment %" in data_agent_prompt()
     assert 'summaries also give amounts ready to copy\n   ("18,41,89,167 BDT = 18.42 crore")' in data_agent_prompt()
+
+
+def test_prompt_says_show_names_not_ids_in_sql_answers():
+    assert ("In SQL answers, join divisions/regions/products to show their names; never show an id "
+            "instead of a name.") in data_agent_prompt()

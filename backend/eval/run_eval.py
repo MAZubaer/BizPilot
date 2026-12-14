@@ -44,6 +44,7 @@ RESULTS_MD = EVAL_DIR / "results.md"
 RESULTS_PREVIOUS = EVAL_DIR / "results_previous.json"
 DRY_RUN_MD = EVAL_DIR / "results.dry-run.md"
 DB_PATH = EVAL_DIR.parent / "data" / "nobo.db"
+APP_DIR = EVAL_DIR.parent / "app"
 DEFAULT_ESTIMATE = {"data": 9_000, "doc": 5_000, "mixed": 25_000, "memory": 14_000, "report": 30_000,
                     "safety": 4_000}
 LLM_DOWN = ("All models failed", "No LLM is available")
@@ -53,9 +54,20 @@ def now() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
-def git_version() -> dict:
-    """The code version: {commit, dirty}. dirty = uncommitted changes other than the eval results
-    files themselves. commit is None outside a git checkout."""
+def app_hash() -> str:
+    """Hash of every file under backend/app/ (paths + contents; __pycache__ skipped). Two results
+    with the same app_hash came from the same app code, whatever happened to the eval code."""
+    h = hashlib.sha256()
+    for path in sorted(APP_DIR.rglob("*")):
+        if path.is_file() and "__pycache__" not in path.parts:
+            h.update(path.relative_to(APP_DIR).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return h.hexdigest()[:12]
+
+
+def code_version() -> dict:
+    """The code version: {commit, dirty, app_hash}. dirty = uncommitted changes other than the eval
+    results files themselves. commit is None outside a git checkout."""
+    version = {"commit": None, "dirty": None, "app_hash": app_hash()}
     def git(*args) -> str:
         return subprocess.run(["git", *args], cwd=EVAL_DIR, capture_output=True, text=True,
                               timeout=10, check=True).stdout
@@ -63,15 +75,17 @@ def git_version() -> dict:
         commit = git("rev-parse", "--short", "HEAD").strip()
         changed = [line[3:] for line in git("status", "--porcelain").splitlines()]
     except (OSError, subprocess.SubprocessError):
-        return {"commit": None, "dirty": None}
+        return version
     dirty = any(not Path(path.strip('"')).name.startswith("results") for path in changed)
-    return {"commit": commit, "dirty": dirty}
+    return {**version, "commit": commit, "dirty": dirty}
 
 
 def version_label(code: dict | None) -> str:
-    if not code or not code.get("commit"):
-        return "unknown"
-    return code["commit"] + (" + uncommitted changes" if code.get("dirty") else "")
+    """'commit eaba949 + uncommitted changes, app 1a2b3c4d5e6f'."""
+    code = code or {}
+    commit = (f"commit {code['commit']}" + (" + uncommitted changes" if code.get("dirty") else "")
+              if code.get("commit") else "commit unknown")
+    return f"{commit}, app {code.get('app_hash') or 'unknown'}"
 
 
 # ----------------------------------------------------------------------------- runners
@@ -401,14 +415,20 @@ def write_markdown(path: Path, results: list[dict], title: str, all_ids: list[st
 
 
 def code_line(results: list[dict]) -> str:
-    """Which code version(s) the results come from; a warning if there is more than one."""
-    counts: dict[str, int] = {}
+    """Which code version(s) the results come from. The warning is based on app_hash only, so a
+    change to the eval code alone (scoring, scenarios) does not count as a different version."""
+    groups: dict[str, list[str]] = {}   # app_hash -> version labels of its results
     for r in results:
-        label = version_label(r.get("code"))
-        counts[label] = counts.get(label, 0) + 1
-    text = "Code: " + "; ".join(f"{label} ({n} scenario{'s' if n != 1 else ''})" for label, n in counts.items())
-    if len(counts) > 1:
-        text += ". **These results come from more than one code version**: use --fresh for final numbers."
+        code = r.get("code") or {}
+        groups.setdefault(code.get("app_hash") or "unknown", []).append(version_label(code))
+    parts = []
+    for labels in groups.values():
+        distinct = list(dict.fromkeys(labels))
+        parts.append(f"{'; '.join(distinct)} ({len(labels)} scenario{'s' if len(labels) != 1 else ''})")
+    text = "Code: " + " | ".join(parts)
+    if len(groups) > 1:
+        text += (". **These results come from more than one version of backend/app/**: "
+                 "use --fresh for final numbers.")
     return text
 
 
@@ -476,7 +496,7 @@ def main(argv=None) -> int:
         selected = [s for s in selected if s["id"] not in done]
         print(f"--resume: skipping {len(done)} scenarios already scored: {done}")
 
-    run = {"started_at": now(), "mode": mode, "args": vars(args), "code": git_version(), "scenarios": []}
+    run = {"started_at": now(), "mode": mode, "args": vars(args), "code": code_version(), "scenarios": []}
     print(f"Code version: {version_label(run['code'])}")
     data["runs"].append(run)
     known_docs = sorted({doc for doc, _ in policy_sections()})

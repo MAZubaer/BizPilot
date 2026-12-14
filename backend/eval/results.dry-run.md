@@ -1,8 +1,8 @@
 # BizPilot evaluation: dry run (mocked LLM)
 
-Generated 2026-12-14T00:05:30+00:00. Scenarios in the suite: 20; with a result here: 20.
+Generated 2026-12-14T07:48:35+00:00. Scenarios in the suite: 20; with a result here: 20.
 
-Code: e51fd83 + uncommitted changes (20 scenarios)
+Code: commit eaba949 + uncommitted changes, app 29350d4d778a (20 scenarios)
 
 | Metric | Value |
 |---|---|

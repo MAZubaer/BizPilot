@@ -173,8 +173,10 @@ def answer_numbers(text: str) -> list[float]:
 
 
 def po_ids(text: str) -> set[int]:
-    """PO numbers the answer names explicitly: '#61', 'PO 61', 'PO-61', 'IDs 61, 113 and 169'."""
+    """PO numbers the answer names explicitly: '#61', 'PO 61', 'PO-61', 'IDs 61, 113 and 169',
+    'order 113', 'order #113' (one id after 'order', so 'order 113, 12 quotations' gives only 113)."""
     ids = set(map(int, re.findall(r"#\s*(\d{1,3})\b", text)))
+    ids |= set(map(int, re.findall(r"\borders?\s*#?\s*(\d{1,3})\b", text, re.I)))
     for m in re.finditer(r"\b(?:POs?|IDs?|purchase orders?)\b[\s#:-]*((?:#?\d{1,3}\b(?:\s*(?:,|and|&|or))*\s*)+)",
                          text, re.I):
         ids |= set(map(int, re.findall(r"\d{1,3}", m.group(1))))

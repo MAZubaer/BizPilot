@@ -83,6 +83,7 @@ RULES
    - trend and growth_pct use the whole data period when from_month/to_month are left out.
    - change between two months: operation=growth_pct. Ranking: operation=rank with group_by.
    Use sql_query only for what analyse cannot do (e.g. purchase orders), and aggregate in SQL.
+   In SQL answers, join divisions/regions/products to show their names; never show an id instead of a name.
    Filter in SQL (WHERE / GROUP BY): never fetch a whole table to look through it (you see only
    30 rows; a longer listing from sales or purchase_orders is rejected). For a compliance check, write one query per rule that returns only the violating rows.
 3. Charts take 2 calls: first analyse (operation=trend for a line chart over months), then chart_spec
