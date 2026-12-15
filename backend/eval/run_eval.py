@@ -16,6 +16,8 @@ Budget: before each scenario its expected tokens (last real run x 1.2, else a pe
 compared with what is left of --max-tokens; if less than 80% of the estimate is left, the run stops
 cleanly. Between scenarios
 the runner waits about as long as Groq needs to free the tokens just used (8K/min per model).
+If every model fails on a scenario, the runner waits 5 minutes and retries it once; if it fails
+again it is recorded as "error" and the run stops cleanly (the rest are "skipped").
 
 Output: eval/results.json (every run, with timestamps and the git commit of the code) and
 eval/results.md (latest result of every scenario from real runs, with the code versions they came
@@ -40,6 +42,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections import deque
 from contextlib import ExitStack
 from pathlib import Path
 from unittest import mock
@@ -58,6 +61,13 @@ DEFAULT_ESTIMATE = {"data": 9_000, "doc": 5_000, "mixed": 15_000, "memory": 14_0
                     "safety": 4_000}
 LLM_DOWN = ("All models failed", "No LLM is available")
 BUDGET_START_SHARE = 0.8   # start a scenario if at least 80% of its token estimate is left
+OUTAGE_WAIT_S = 300        # every model failed on a scenario: wait 5 minutes, retry once, then stop
+
+
+def models_down(result: dict) -> bool:
+    """True when the scenario errored because every LLM in the chain failed (not a crash)."""
+    return result["status"] == "error" and any(
+        marker in reason for reason in result["reasons"] for marker in LLM_DOWN + ("every LLM failed",))
 
 
 def now() -> str:
@@ -261,6 +271,23 @@ def step_log(out: dict) -> list[dict]:
     """Each step's agent, ok, error and tool calls (tool, args, ok, error), for the results JSON."""
     return [{k: s.get(k) for k in ("index", "agent", "ok", "error")} | {"tool_calls": s.get("tool_calls", [])}
             for s in out.get("steps") or []]
+
+
+def run_logged(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list[str]) -> dict:
+    """run_scenario, plus every LLM attempt it made summed per provider and model (tokens.by_model).
+    The app's in-memory call log is swapped for an empty one for the scenario; the app is unchanged."""
+    from app import llm
+    calls = deque()
+    with mock.patch.object(llm, "CALL_LOG", calls):
+        result = run_scenario(sc, runner, sessions, by_id, known_docs)
+    by_model = {}
+    for c in calls:
+        row = by_model.setdefault(f"{c.provider}:{c.model}", {"calls": 0, "failed": 0, "tokens": 0, "cached": 0})
+        row["calls" if c.ok else "failed"] += 1
+        row["tokens"] += c.tokens_in + c.tokens_out
+        row["cached"] += c.tokens_cached
+    result["tokens"]["by_model"] = by_model
+    return result
 
 
 def run_scenario(sc: dict, runner, sessions: dict, by_id: dict, known_docs: list[str]) -> dict:
@@ -549,7 +576,14 @@ def main(argv=None) -> int:
                                       "reasons": ["token budget"], "started_at": now()} for i in left]
                 break
             print(f"[{sc['id']}] {sc['question']}", flush=True)
-            result = run_scenario(sc, runner, sessions, by_id, known_docs)
+            result = run_logged(sc, runner, sessions, by_id, known_docs)
+            if models_down(result):   # every model failed: wait, then one retry
+                used += result["tokens"]["total"]
+                print(f"    every model failed ({'; '.join(result['reasons'])[:200]}); "
+                      f"waiting {OUTAGE_WAIT_S // 60} min, then one retry", flush=True)
+                time.sleep(OUTAGE_WAIT_S)
+                result = run_logged(sc, runner, sessions, by_id, known_docs)
+                result["retried"] = True
             result["code"] = run["code"]
             used += result["tokens"]["total"]
             run["scenarios"].append(result)
@@ -558,6 +592,12 @@ def main(argv=None) -> int:
             print(f"    {result['status']}: {result['tokens']['total']:,} tokens "
                   f"({result['tokens']['cached']:,} cached), {result['latency_s']:.1f} s"
                   + (f" - {'; '.join(result['reasons'])}" if result["reasons"] else ""), flush=True)
+            if models_down(result) and result.get("retried"):   # still down after the retry: stop cleanly
+                left = [s["id"] for s in selected[n + 1:]]
+                print(f"Every model is still failing after the retry. Stopping before {left}.", flush=True)
+                run["scenarios"] += [{"id": i, "group": by_id[i]["group"], "status": "skipped",
+                                      "reasons": ["every model exhausted"], "started_at": now()} for i in left]
+                break
             if not args.dry_run and n < len(selected) - 1:
                 uncached = result["tokens"]["total"] - result["tokens"]["cached"]
                 pause = args.pause if args.pause is not None else min(

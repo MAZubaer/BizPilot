@@ -379,6 +379,52 @@ def test_a_scenario_starts_if_80_percent_of_its_estimate_is_left(eval_files, mon
     assert (run["scenarios"][0]["status"] != "skipped") == runs
 
 
+@pytest.mark.parametrize("recovers", [True, False])
+def test_an_llm_outage_waits_5_minutes_retries_once_then_stops(eval_files, monkeypatch, recovers):
+    import json
+
+    from eval import run_eval
+    real_run, calls, sleeps = run_eval.run_scenario, [], []
+
+    def flaky(sc, *args):
+        calls.append(sc["id"])
+        if sc["id"] == "S01" and (calls.count("S01") == 1 or not recovers):
+            return {"id": "S01", "group": sc["group"], "status": "error", "latency_s": 0.1,
+                    "tokens": {"total": 50, "cached": 0, "llm_calls": 1, "failed_attempts": 7, "models": [],
+                               "providers": []},
+                    "repairs": 0, "reasons": ["RuntimeError: every LLM failed: All models failed"]}
+        return real_run(sc, *args)
+    monkeypatch.setattr(run_eval, "run_scenario", flaky)
+    monkeypatch.setattr(run_eval.time, "sleep", sleeps.append)
+    assert run_eval.main(["--only", "S01,D01", "--pause", "0"]) == 0
+    [run] = json.loads((eval_files / "results.json").read_text(encoding="utf-8"))["runs"]
+    statuses = {s["id"]: s["status"] for s in run["scenarios"]}
+    assert run_eval.OUTAGE_WAIT_S == 300 and sleeps[0] == 300 and calls.count("S01") == 2   # one retry only
+    if recovers:
+        assert statuses == {"S01": "passed", "D01": "passed"}
+    else:   # still down: recorded as error, the rest skipped, nothing else run
+        assert statuses == {"S01": "error", "D01": "skipped"} and "D01" not in calls
+        assert run["scenarios"][1]["reasons"] == ["every model exhausted"]
+
+
+def test_each_scenario_records_its_llm_attempts_per_provider_and_model(monkeypatch):
+    from app import llm
+    from eval import run_eval
+
+    def fake_scenario(sc, *args):   # the app logs each attempt through llm._log
+        for ok, tin, cached in [(False, 0, 0), (True, 1_000, 200), (True, 500, 0)]:
+            llm._log(llm.CallRecord("data", "groq", "openai/gpt-oss-120b", ok, 10, tin, 100 if ok else 0, cached), [])
+        llm._log(llm.CallRecord("final", "cloudflare", "@cf/openai/gpt-oss-120b", True, 10, 300, 50), [])
+        return {"tokens": {"total": 1_950}}
+    monkeypatch.setattr(run_eval, "run_scenario", fake_scenario)
+    before = list(llm.CALL_LOG)
+    result = run_eval.run_logged({"id": "X"}, None, {}, {}, [])
+    assert result["tokens"]["by_model"] == {
+        "groq:openai/gpt-oss-120b": {"calls": 2, "failed": 1, "tokens": 1_700, "cached": 200},
+        "cloudflare:@cf/openai/gpt-oss-120b": {"calls": 1, "failed": 0, "tokens": 350, "cached": 0}}
+    assert list(llm.CALL_LOG) == before                                    # the app's own log is untouched
+
+
 def test_never_run_mixed_scenarios_are_estimated_at_15k():
     from eval.run_eval import DEFAULT_ESTIMATE, estimate
     assert DEFAULT_ESTIMATE["mixed"] == 15_000
