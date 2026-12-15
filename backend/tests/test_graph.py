@@ -7,7 +7,7 @@ from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app import config, graph, llm
-from app.agents.supervisor import PlanError, make_plan, parse_plan
+from app.agents.supervisor import CALC_FEEDBACK, PlanError, make_plan, missing_calculation, parse_plan
 from app.prompts import data_agent_prompt, final_prompt, report_prompt, supervisor_prompt
 from app.tools.common import ToolError
 
@@ -65,9 +65,9 @@ class World:
         return llm.LLMResponse(AIMessage(reply), [llm.CallRecord(role, "groq", "m", True, 5, 800, 40, 0)])
 
     def agent(self, name, answers):
-        def run(question, history=None, context=None, original=None, max_tool_calls=None):
+        def run(question, history=None, context=None, original=None, max_tool_calls=None, rules=None):
             self.agent_calls.append({"agent": name, "question": question, "context": context, "original": original,
-                                     "max_tool_calls": max_tool_calls})
+                                     "max_tool_calls": max_tool_calls, "rules": rules})
             return answers.pop(0)
         return run
 
@@ -128,6 +128,64 @@ def test_two_invalid_plans_give_a_clear_error(world):
     out = world.turn("Which region missed its target?")
     assert out["status"] == "done" and out["answer_text"] == graph.PLAN_FAILED
     assert out["steps"] == [] and "valid plan" in out["error"] and world.agent_calls == []
+
+
+# ----------------------------------------------------------------------------- plan check (X03)
+
+DOC_ONLY = plan(("doc", "What is the daily allowance per night?"))
+DOC_THEN_CALC = plan(("doc", "What is the daily allowance per night?"),
+                     ("data", "Use the calculator: daily allowance x 4 nights."))
+
+
+@pytest.mark.parametrize("request_text, steps, missing", [
+    # a total over a count with a doc-only plan: the calculation was dropped
+    ("A Grade B officer stays 4 nights in Sylhet. What is the total daily allowance?", DOC_ONLY, True),
+    ("How much for a 5-day trip to Rajshahi for a Grade C officer?", DOC_ONLY, True),
+    ("What can two employees claim altogether for hotel costs in Dhaka?", DOC_ONLY, True),
+    # fine: doc then data, data only, one amount vs the limits (C01), a single night (C03), no amount
+    ("A Grade B officer stays 4 nights in Sylhet. What is the total daily allowance?", DOC_THEN_CALC, False),
+    ("What was total revenue in the last 3 months?", plan(("data", "total revenue last 3 months")), False),
+    ("A purchase order is worth BDT 3,50,000. Who has to sign it off?", DOC_ONLY, False),
+    ("What daily allowance does a Grade B officer get for a night in Chattogram?", DOC_ONLY, False),
+    ("How many days of paid sick leave do employees get per year?", DOC_ONLY, False),
+    ("Can related orders within 30 days be split?", DOC_ONLY, False),
+])
+def test_plan_check_spots_a_dropped_calculation(request_text, steps, missing):
+    assert missing_calculation(request_text, parse_plan(steps)) is missing
+
+
+def test_dropped_calculation_gets_one_replan_with_feedback(world):
+    world.replies["routing"] = [DOC_ONLY, DOC_THEN_CALC]
+    p, calls = make_plan("A Grade B officer stays 4 nights in Sylhet. What is the total daily allowance?", [])
+    assert [s.agent for s in p.steps] == ["doc", "data"] and len(calls) == 2
+    retry = world.seen["routing"][1][-1].content
+    assert f"PROBLEM: {CALC_FEEDBACK}." in retry and '"agent":"doc"' in retry     # the first plan is shown
+    assert CALC_FEEDBACK == ("this request needs a calculation: add a data step that uses the calculator "
+                             "with the policy numbers")
+
+
+def test_plan_check_replans_only_once_and_keeps_a_doc_only_plan_for_c01(world):
+    world.replies["routing"] = [DOC_ONLY, DOC_ONLY]              # still doc-only: accepted, no third call
+    p, calls = make_plan("How much for 3 nights in Khulna?", [])
+    assert [s.agent for s in p.steps] == ["doc"] and len(calls) == 2
+    world.replies["routing"] = [plan(("doc", "Who approves an order of BDT 3,50,000?"))]
+    p, calls = make_plan("A purchase order is worth BDT 3,50,000. Who has to sign it off?", [])
+    assert [s.agent for s in p.steps] == ["doc"] and len(calls) == 1    # no replan
+    assert world.replies["routing"] == []
+
+
+def test_a_failed_replan_keeps_the_first_plan(world):
+    world.replies["routing"] = [DOC_ONLY, "nope", "still nope"]
+    p, calls = make_plan("How much for 3 nights in Khulna?", [])
+    assert [s.agent for s in p.steps] == ["doc"] and len(calls) == 3
+
+
+def test_planner_prompt_has_a_calculation_example():
+    prompt = supervisor_prompt()
+    assert ('Example: "A Grade C officer stays 4 nights in Sylhet. What is the most the company pays for the\n'
+            '   hotel?"') in prompt
+    assert '{"agent": "data", "question": "Use the calculator: the maximum hotel\n   rate per night' in prompt
+    assert "Comparing one\n   amount the user gives with the policy's limits" in prompt   # C01 stays doc-only
 
 
 # ----------------------------------------------------------------------------- routing
@@ -569,3 +627,131 @@ def test_final_answer_numbers_from_the_request_count_as_evidence(world):
     world.replies["final"] = ["Only Tiles lost more than 5% (it fell 12.17%); 7% is invented."]
     out = world.turn("Which products lost more than 5% of revenue since June?")
     assert out["unverified_numbers"] == ["7%"]
+
+
+# ----------------------------------------------------------------------------- rule checklist and coverage (X01)
+
+QUOTE_HIT = {"doc_name": "Procurement Policy", "section": "4.1", "title": "Three-quotation rule",
+             "content": "4.1 Three-quotation rule. Above BDT 2,00,000: three written quotations.", "score": 0.7}
+RULES_ANSWER = ("Above BDT 5,00,000 a Director must approve (Procurement Policy, Section 3.1). Above BDT 2,00,000 "
+                "three quotations are needed (Procurement Policy, Section 4.1).")
+PO_ROWS = {"r1": {"sql": "SELECT id, approved_by_role, quotations_received FROM purchase_orders WHERE x",
+                  "rows": [{"id": 61, "approved_by_role": "Manager", "quotations_received": 3},
+                           {"id": 81, "approved_by_role": "Director", "quotations_received": 2}], "row_count": 2}}
+
+
+def cited_doc_out(answer, hits):
+    out = doc_out(answer, hits)
+    for src in out["sources"]:
+        src["cited"] = True          # the doc agent marks the sections its answer cites
+    return out
+
+
+def compliance_world(world, data_answer, final_reply):
+    world.replies["routing"] = [plan(("doc", "What are the PO rules?"), ("data", "Which POs break them?"))]
+    world.doc_answers.append(cited_doc_out(RULES_ANSWER, [APPROVAL_HIT, QUOTE_HIT]))
+    world.data_answers.append(data_out(data_answer, results=PO_ROWS))
+    world.replies["final"] = [final_reply]
+    return world.turn("Did any purchase orders break the procurement policy?")
+
+
+def test_the_data_step_gets_the_doc_sections_as_a_checklist(world):
+    compliance_world(world, "PO 61 broke Section 3.1. Section 4.1: PO 81 had 2 quotations.",
+                     "PO 61 broke Section 3.1 and PO 81 broke Section 4.1 (Procurement Policy).")
+    doc_call, data_call = world.agent_calls
+    assert doc_call["rules"] is None and "Rules to check" not in (doc_call["context"] or "")
+    assert data_call["context"].endswith(
+        'Rules to check (when checking records against the policy; check each one, or write "Not checked: '
+        'Section <number> - <reason>"): 1. §3.1 approval limits; 2. §4.1 three-quotation rule.')
+    assert [r["section"] for r in data_call["rules"]] == ["3.1", "4.1"]
+
+
+def test_the_final_answer_keeps_a_section_the_model_dropped(world):
+    out = compliance_world(world, "PO 61 broke Section 3.1.\nSection 4.1: PO 81 had 2 quotations.",
+                           "PO 61 was approved below its level (Procurement Policy, Section 3.1).")
+    assert out["answer_text"] == ("PO 61 was approved below its level (Procurement Policy, Section 3.1).\n"
+                                  "Section 4.1: PO 81 had 2 quotations.")      # the data step's own line
+    assert out["unverified_numbers"] == [] and out["unverified_citations"] == []
+
+
+def test_a_section_nobody_covered_gets_a_not_checked_line_in_the_final_answer(world):
+    out = compliance_world(world, "PO 61 broke Section 3.1.", "PO 61 broke the approval rule (Section 3.1).")
+    assert out["answer_text"].endswith("\nNot checked: Section 4.1 - not verified")
+
+
+def test_planner_example_keeps_compliance_doc_steps_to_checkable_rules():
+    prompt = supervisor_prompt()
+    assert "(never\n   conflicts of interest, gifts, audits or record keeping: the records cannot show them)" in prompt
+    assert ('Example: "Have our purchase orders followed the procurement policy?" -> {"steps": [{"agent": "doc",\n'
+            '   "question": "List the Procurement Policy rules that can be checked from purchase order records\n'
+            '   (order amount, approver role, quotations received, vendor, order date), with their limits.') in prompt
+    assert "Leave\n   out conflicts of interest, gifts, audits and record keeping." in prompt
+
+
+# ----------------------------------------------------------------------------- last fix round (X02)
+
+def test_report_repair_names_amounts_next_to_the_wrong_record(world):
+    world.replies["routing"] = [plan(("data", "POs above 5 lakh approved by a Manager"), report=True)]
+    world.data_answers.append(data_out("PO 113 (12,40,000) and PO 169 (7,95,500).", results=PO_PAIRS))
+    world.replies["report"] = ["# Review\nPO 113 (7,95,500 BDT) needed a Director.",
+                               "# Review\nPO 113 (12,40,000 BDT) needed a Director."]
+    paused = world.turn("Prepare a report")
+    repair_msg = world.seen["report"][1][-1].content
+    assert ("these numbers are written next to the wrong record (another record's values): "
+            "7,95,500 next to PO 113") in repair_msg
+    assert "not in the step results" not in repair_msg                # 7,95,500 is in the results
+    assert paused["report"]["unverified_numbers"] == []
+
+
+PO_PAIRS = {"r1": {"sql": "SELECT id, amount_bdt FROM purchase_orders WHERE id IN (113, 169)",
+                   "rows": [{"id": 113, "amount_bdt": 1240000.0}, {"id": 169, "amount_bdt": 795500.0}],
+                   "row_count": 2}}
+
+# The real X02 data-step and final answers from the discovery run of 15 Dec 2026 (shortened).
+X02_DATA = ("**§3.1 (Approval limits):** PO 61, PO 113 and PO 169 were approved by a Manager.\n\n"
+            "**§3.4 (No splitting):** Not checked — 82 same-vendor order pairs within 30 days were found, too "
+            "many to examine individually within the available tool calls.")
+X02_FINAL = ("PO 61, PO 113 and PO 169 were approved by a Manager (Procurement Policy, Section 3.1).\n"
+             "Not checked: 82 same‑vendor order pairs within 30 days were found, too many to examine "
+             "individually within the available tool calls.")
+
+
+def x02_steps():
+    doc = cited_doc_out(RULES_ANSWER, [APPROVAL_HIT, {**QUOTE_HIT, "section": "3.4", "title": "No splitting"}])
+    doc_step = graph.step_from_doc(1, "Rules?", doc)
+    data_step = graph.step_from_data(2, "Check them", data_out(X02_DATA, results=PO_ROWS))
+    return [doc_step, data_step]
+
+
+def test_a_reworded_not_checked_line_covers_its_section_and_gets_its_number_back():
+    from app.agents.report_agent import keep_not_checked, keep_rule_coverage, not_checked_lines_of
+    assert not_checked_lines_of(X02_DATA) == [
+        "Not checked: Section 3.4 - 82 same-vendor order pairs within 30 days were found, too many to examine "
+        "individually within the available tool calls."]
+    steps = x02_steps()
+    out = keep_rule_coverage(keep_not_checked(X02_FINAL, steps), steps)
+    assert out.count("Not checked") == 1 and out.count("82 same") == 1           # no duplicate
+    assert "\nNot checked: Section 3.4 - 82 same-vendor order pairs" in out       # section number restored
+
+
+def test_a_step_not_checked_line_the_final_answer_dropped_is_still_added():
+    from app.agents.report_agent import keep_not_checked
+    steps = x02_steps()
+    out = keep_not_checked("PO 61 was approved by a Manager (Section 3.1).", steps)
+    assert out.endswith("\n\nNot checked: Section 3.4 - 82 same-vendor order pairs within 30 days were found, too "
+                        "many to examine individually within the available tool calls.")
+
+
+def test_prompts_keep_scope_list_breakable_rules_and_keep_section_numbers():
+    from app.prompts import doc_agent_prompt
+    planner = supervisor_prompt()
+    assert ("Keep the request's scope: if it names one rule (e.g. approval levels, quotations), the doc step\n"
+            "   asks for that rule only and the data step checks only that rule.") in planner
+    assert ('Example: "Which purchase orders were placed without enough quotations under the procurement\n'
+            '   policy?" -> {"steps": [{"agent": "doc", "question": "What does the Procurement Policy require for the\n'
+            '   number of quotations, with its limits?"}') in planner
+    assert ("List only rules a record\n   can break (limits and requirements, e.g. who must approve, how many "
+            "quotations), not definitions\n   (e.g. what an approver is) or permissions (e.g. who may also approve).") \
+        in doc_agent_prompt()
+    assert ('Keep the section number on every rule result and every "Not checked:" line (e.g. "PO 81 broke\n'
+            '   Section 4.1", "Not checked: Section 3.4 - ...").') in final_prompt()

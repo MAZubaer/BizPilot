@@ -100,8 +100,9 @@ def fakes(monkeypatch, keys):
 
 SMALL = [("groq", "openai/gpt-oss-20b"), ("groq", "qwen/qwen3.8-27b"), ("groq", "openai/gpt-oss-120b"),
          ("gemini", "gemini-3.5-flash-lite"), ("cloudflare", "@cf/openai/gpt-oss-120b")]
+# data/report: Cloudflare (same gpt-oss-120b as Groq) before Gemini Flash-Lite
 LARGE = [("groq", "openai/gpt-oss-120b"), ("groq", "qwen/qwen3.8-27b"), ("groq", "openai/gpt-oss-20b"),
-         ("gemini", "gemini-3.5-flash-lite"), ("cloudflare", "@cf/openai/gpt-oss-120b")]
+         ("cloudflare", "@cf/openai/gpt-oss-120b"), ("gemini", "gemini-3.5-flash-lite")]
 
 
 def test_model_chain_per_role(keys):
@@ -119,8 +120,8 @@ def test_providers_without_keys_are_skipped_and_logged_once(monkeypatch, keys, c
         assert [p for p, _m in llm.model_chain("data")] == ["groq", "groq", "groq"]
         llm.model_chain("routing")
     warnings = [r.getMessage() for r in caplog.records]
-    assert warnings == ["LLM provider gemini skipped: GEMINI_API_KEY not set",
-                        "LLM provider cloudflare skipped: CLOUDFLARE_API_TOKEN not set"]   # once each
+    assert warnings == ["LLM provider cloudflare skipped: CLOUDFLARE_API_TOKEN not set",   # data: Cloudflare first
+                        "LLM provider gemini skipped: GEMINI_API_KEY not set"]   # once each, not again for routing
     monkeypatch.delenv("GROQ_API_KEY")
     monkeypatch.setenv("GEMINI_API_KEY", "test")
     assert llm.model_chain("data") == [("gemini", "gemini-3.5-flash-lite")]
@@ -172,13 +173,22 @@ def test_fallback_on_simulated_429_without_retrying(fakes):
 
 
 def test_fallback_goes_through_the_whole_chain_to_cloudflare(fakes):
-    for _p, model in LARGE[:-1]:
+    for _p, model in SMALL[:-1]:
         fakes[model] = FakeModel(model, [rate_limit_429()])
     fakes["@cf/openai/gpt-oss-120b"] = FakeModel("cf", [ok("from cloudflare", 900, 60)])
-    response = llm.invoke_llm("report", [HumanMessage("hi")])
+    response = llm.invoke_llm("final", [HumanMessage("hi")])
     assert response.message.text == "from cloudflare" and response.calls[-1].provider == "cloudflare"
-    assert [c.model for c in response.calls] == [m for _p, m in LARGE]
+    assert [c.model for c in response.calls] == [m for _p, m in SMALL]
     assert llm.is_rate_limit(genai_errors.ClientError(429, {"error": {"code": 429}}))
+
+
+def test_report_and_data_try_cloudflare_before_gemini(fakes):
+    for _p, model in LARGE[:-1]:
+        fakes[model] = FakeModel(model, [rate_limit_429()])
+    fakes["gemini-3.5-flash-lite"] = FakeModel("gemini", [ok("from gemini", 900, 60)])
+    response = llm.invoke_llm("report", [HumanMessage("hi")])
+    assert response.message.text == "from gemini" and response.calls[-1].provider == "gemini"
+    assert [c.model for c in response.calls] == [m for _p, m in LARGE]   # 3 Groq, Cloudflare, then Gemini
 
 
 def test_403_falls_back_without_retry(fakes):
@@ -234,18 +244,17 @@ def test_usage_is_recorded_per_provider(fakes, clock):
     fakes["openai/gpt-oss-120b"] = FakeModel("120b", [rate_limit_429()])
     fakes["qwen/qwen3.8-27b"] = FakeModel("qwen", [rate_limit_429()])
     fakes["openai/gpt-oss-20b"] = FakeModel("20b", [rate_limit_429()])
-    gemini_reply = ok("gemini", 700, 30)
-    fakes["gemini-3.5-flash-lite"] = FakeModel("gemini", [gemini_reply])
+    fakes["@cf/openai/gpt-oss-120b"] = FakeModel("cf", [ok("cf", 700, 30)])
     calls = llm.records_as_dicts(llm.invoke_llm("data", [HumanMessage("hi")]).calls)
-    cf_reply = ok("cf", 1200, 80)
-    cf_reply.usage_metadata["input_token_details"] = {"cache_read": 512}
-    fakes["openai/gpt-oss-120b"].script.append(cf_reply)    # 120b answers the next request,
+    groq_reply = ok("groq", 1200, 80)
+    groq_reply.usage_metadata["input_token_details"] = {"cache_read": 512}
+    fakes["openai/gpt-oss-120b"].script.append(groq_reply)  # 120b answers the next request,
     clock.t += 61                                            # a minute later
     calls += llm.records_as_dicts(llm.invoke_llm("data", [HumanMessage("hi")]).calls)
     summary = llm.usage_summary(calls)
-    assert summary["providers"] == ["gemini", "groq"] and summary["failed_llm_attempts"] == 3
+    assert summary["providers"] == ["cloudflare", "groq"] and summary["failed_llm_attempts"] == 3
     assert (summary["tokens_in"], summary["tokens_out"], summary["tokens_cached"]) == (1900, 110, 512)
-    assert [(c["provider"], c["ok"]) for c in calls][-2:] == [("gemini", True), ("groq", True)]
+    assert [(c["provider"], c["ok"]) for c in calls][-2:] == [("cloudflare", True), ("groq", True)]
 
 
 def test_errors_are_scrubbed_of_urls_and_secrets(monkeypatch):
@@ -293,9 +302,9 @@ def test_pacer_falls_back_when_the_wait_is_longer_than_10_seconds(fakes, clock):
 
 
 def test_pacer_skips_groq_for_a_call_bigger_than_the_limit(fakes, clock):
-    fakes["gemini-3.5-flash-lite"] = FakeModel("gemini", [ok("from gemini")])
+    fakes["@cf/openai/gpt-oss-120b"] = FakeModel("cf", [ok("from cloudflare")])
     response = llm.invoke_llm("data", [HumanMessage("x" * 40_000)])   # ~10,400 tokens > 8,000
-    assert response.calls[-1].provider == "gemini" and clock.slept == []
+    assert response.calls[-1].provider == "cloudflare" and clock.slept == []
     assert [c.error.endswith("too large for its limit") for c in response.calls[:-1]] == [True] * 3
 
 

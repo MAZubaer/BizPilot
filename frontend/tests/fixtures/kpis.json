@@ -232,12 +232,12 @@
       "model": "gpt-oss-20b"
      },
      {
-      "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
-     },
-     {
       "provider": "cloudflare",
       "model": "gpt-oss-120b"
+     },
+     {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite"
      }
     ]
    },
@@ -288,20 +288,20 @@
       "model": "gpt-oss-20b"
      },
      {
-      "provider": "gemini",
-      "model": "gemini-3.5-flash-lite"
-     },
-     {
       "provider": "cloudflare",
       "model": "gpt-oss-120b"
+     },
+     {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite"
      }
     ]
    }
   ],
   "providers": [
    "groq",
-   "gemini",
-   "cloudflare"
+   "cloudflare",
+   "gemini"
   ]
  }
 }

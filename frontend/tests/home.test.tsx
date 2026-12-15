@@ -103,7 +103,7 @@ describe("RegionChart", () => {
 describe("AgentTeam", () => {
   it("describes the fallback chain by provider", () => {
     const chain = kpis.agents.team.find((a) => a.id === "data")!.chain;
-    expect(chainText(chain)).toBe("Groq → Qwen → Gemini → Cloudflare");
+    expect(chainText(chain)).toBe("Groq → Qwen → Cloudflare → Gemini"); // data: Cloudflare (same 120b) first
   });
 });
 

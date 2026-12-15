@@ -8,6 +8,9 @@
   only), so a follow-up like "now only for Dhaka" can be rewritten as a full question.
 - Invalid JSON or an invalid plan: one retry with the error shown to the model, then PlanError.
 - replan(): called once by the graph only if a step fails; plans the remaining work.
+- Plan check (code, not the model): a request for a total over a count ("3 nights", "in total",
+  "how much for") whose plan has a doc step but no data step after it lost its calculation (the doc
+  agent cannot calculate). make_plan() then asks again ONCE with that feedback.
 """
 
 import json
@@ -95,10 +98,41 @@ def _ask(user_message: str, max_steps: int) -> tuple[Plan, list[dict]]:
                     calls)
 
 
+# A count of things an amount is paid for ("3 nights", "4-day trip", "two people"; 1 needs no maths).
+_COUNT_RE = re.compile(r"\b(?:[2-9]|\d{2,}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+                       r"[\s-]+(?:nights?|days?|trips?|people|persons?|employees?|staff|visits?|weeks?|units?)\b",
+                       re.I)
+_AMOUNT_RE = re.compile(r"\b(?:how much|total|cost|costs|amount|claim|allowance|pays?|paid|spend|budget"
+                        r"|reimburs\w*)\b", re.I)
+_TOTAL_RE = re.compile(r"\b(?:in total|altogether|how much for)\b", re.I)
+CALC_FEEDBACK = ("this request needs a calculation: add a data step that uses the calculator with the "
+                 "policy numbers")
+
+
+def missing_calculation(request: str, plan: Plan) -> bool:
+    """True if the request asks for a total/amount over a count but the plan has a doc step and no
+    data step after it. A data-only plan (sales totals) or one amount compared with the policy
+    limits ("who signs off a 3,50,000 order?") is fine."""
+    asks_total = bool(_COUNT_RE.search(request) and _AMOUNT_RE.search(request)) or bool(_TOTAL_RE.search(request))
+    agents = [s.agent for s in plan.steps]
+    return asks_total and "doc" in agents and "data" not in agents[agents.index("doc"):]
+
+
 def make_plan(request: str, history: list[dict]) -> tuple[Plan, list[dict]]:
     """Plan a new request. history = [{role: user|assistant, content}], oldest first."""
     recent = history[-config.SUPERVISOR_HISTORY_MESSAGES:]
-    return _ask(supervisor_user_message(request, recent), config.MAX_PLAN_STEPS)
+    message = supervisor_user_message(request, recent)
+    plan, calls = _ask(message, config.MAX_PLAN_STEPS)
+    if not missing_calculation(request, plan):
+        return plan, calls
+    # Plan check failed: ask again once with the problem; keep the first plan if that fails.
+    retry = (f"{message}\n\nYOUR PLAN WAS:\n{plan.model_dump_json(exclude_none=True)}\n\n"
+             f"PROBLEM: {CALC_FEEDBACK}. Reply with the corrected plan.")
+    try:
+        better, more = _ask(retry, config.MAX_PLAN_STEPS)
+    except PlanError as e:
+        return plan, calls + e.calls
+    return better, calls + more
 
 
 def replan(request: str, history: list[dict], done: list[dict], failed: dict, max_steps: int):

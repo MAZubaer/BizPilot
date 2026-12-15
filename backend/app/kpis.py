@@ -110,7 +110,7 @@ def agents() -> dict:
              "model": short_model(config.ROLE_CHAINS[chain][0][1]),
              "chain": [{"provider": p, "model": short_model(m)} for p, m in config.ROLE_CHAINS[chain]]}
             for key, name, role, chain in AGENTS]
-    providers = list(dict.fromkeys(p for p, _m in config.LARGE_CHAIN))   # e.g. groq, gemini, cloudflare
+    providers = list(dict.fromkeys(p for p, _m in config.LARGE_CHAIN))   # e.g. groq, cloudflare, gemini
     return {"team": team, "providers": providers}
 
 

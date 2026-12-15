@@ -8,6 +8,9 @@ returned so the UI can flag it.
 final_answer(): one LLM call ("final" role) that combines several steps (and the report status)
 into the answer. The same checks are applied and reported (no repair turn, to save tokens).
 Any "Not checked: ..." line of a step is always kept: added word for word if the model dropped it.
+Rule coverage: every rule section a record-checking data step had to cover must be in the final
+answer too; if the model dropped one, the data step's own sentences about it are added (or
+"Not checked: Section X - not verified" if it has none).
 """
 
 import re
@@ -15,7 +18,8 @@ import re
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
 from app import llm
-from app.agents.evidence import check_text, evidence_text
+from app.agents.evidence import check_text, checks_records, evidence_text, rules_to_check
+from app.guardrails import mentioned_sections, missing_sections, not_checked_lines
 from app.prompts import final_prompt, report_prompt
 
 REPAIR_NOTE = ("Check your report: {problems}. Rewrite the full report: remove or replace these with "
@@ -24,8 +28,13 @@ REPAIR_NOTE = ("Check your report: {problems}. Rewrite the full report: remove o
 
 def _problems(numbers: list[str], citations: list[str]) -> str:
     parts = []
+    pairs = [n for n in numbers if " next to " in n]     # guardrails.wrong_pairs: "7,95,500 next to PO 113"
+    numbers = [n for n in numbers if n not in pairs]
     if numbers:
         parts.append("these numbers are not in the step results: " + ", ".join(numbers))
+    if pairs:
+        parts.append("these numbers are written next to the wrong record (another record's values): "
+                     + "; ".join(pairs))
     if citations:
         parts.append("these citations were not retrieved: " + "; ".join(citations))
     return " and ".join(parts)
@@ -69,18 +78,76 @@ def write_report(request: str, steps: list[dict]) -> dict:
             "usage": llm.usage_summary(calls), "error": None}
 
 
-NOT_CHECKED_RE = re.compile(r"Not checked:[^\n]*", re.I)
+# "Not checked: ...", "Not checked — ..." (from there to the end of the line), with what comes before it.
+NOT_CHECKED_RE = re.compile(r"(?P<pre>[^\n]*?)(?P<line>\bNot checked\b[^\n]*)", re.I)
+_WORD_RE = re.compile(r"[a-z]{3,}")
+
+
+def not_checked_lines_of(answer: str) -> list[str]:
+    """A step's "Not checked" lines, each with its section number: "**§3.4 (No splitting):** Not
+    checked — too many pairs" -> "Not checked: Section 3.4 - too many pairs"."""
+    lines = []
+    for m in NOT_CHECKED_RE.finditer(answer or ""):
+        line = m["line"].strip()
+        before = mentioned_sections(m["pre"])
+        if not mentioned_sections(line) and len(before) == 1:
+            reason = re.sub(r"^Not checked\W*", "", line, flags=re.I)
+            line = f"Not checked: Section {before[0]['section']} - {reason}"
+        lines.append(line)
+    return lines
+
+
+def _reason_words(line: str) -> set[str]:
+    after = re.split(r"not checked", line, maxsplit=1, flags=re.I)[-1].lower()
+    return set(_WORD_RE.findall(after)) - {"section", "sections", "not", "verified"}
+
+
+def _same_not_checked(line: str, text: str) -> re.Match | None:
+    """The "Not checked" line in `text` that gives the same reason as `line` (60%+ of its words), if any."""
+    words = _reason_words(line)
+    for m in NOT_CHECKED_RE.finditer(text):
+        if words and len(words & _reason_words(m["line"])) >= 0.6 * len(words):
+            return m
+    return None
 
 
 def keep_not_checked(text: str, steps: list[dict]) -> str:
-    """The answer plus every step's "Not checked: ..." line that it does not already contain."""
+    """The answer plus every step's "Not checked" line it lacks. A line the model reworded (same
+    reason) is not added twice; if the model dropped its section number, the step's line replaces it."""
     missing = []
     for s in steps:
-        for line in NOT_CHECKED_RE.findall(s["answer_text"] or ""):
-            line = line.strip()
-            if line.lower() not in text.lower() and line not in missing:
-                missing.append(line)
+        for line in not_checked_lines_of(s["answer_text"]):
+            if line.lower() in text.lower() or line in missing:
+                continue
+            if same := _same_not_checked(line, text):
+                if not mentioned_sections(same["line"]) and mentioned_sections(line):
+                    text = text[:same.start("line")] + line + text[same.end("line"):]
+                continue
+            missing.append(line)
     return "\n\n".join([text, *missing]) if missing else text
+
+
+_SENTENCE_SPLIT_RE = re.compile(r"\n+|(?<=[.!?])\s+(?=[-*•A-Z(])")
+
+
+def keep_rule_coverage(text: str, steps: list[dict]) -> str:
+    """The answer plus, for each rule section it dropped, what the data step said about that section.
+    A "Not checked" line already in the answer with the same reason covers its section."""
+    rules, data_answers = [], []
+    for i, s in enumerate(steps):
+        if checks_records(s):
+            rules += [r for r in rules_to_check(steps[:i]) if r not in rules]
+            data_answers.append(s["answer_text"] or "")
+    added = []
+    for rule in missing_sections(text, rules):
+        said = [part.strip() for answer in data_answers for part in _SENTENCE_SPLIT_RE.split(answer)
+                if part.strip() and not missing_sections(part, [rule])]
+        if any(re.search(r"not checked", p, re.I) and _same_not_checked(p, text) for p in said):
+            continue
+        for line in said or not_checked_lines([rule]):
+            if line not in added and line.lower() not in text.lower():
+                added.append(line)
+    return "\n".join([text.rstrip(), *added]) if added else text
 
 
 def final_answer(request: str, steps: list[dict], report: dict | None) -> dict:
@@ -97,7 +164,7 @@ def final_answer(request: str, steps: list[dict], report: dict | None) -> dict:
         numbers, citations = check_text(text, steps, request)
         return {"answer_text": text, "unverified_numbers": numbers, "unverified_citations": citations,
                 "usage": llm.usage_summary(llm.records_as_dicts(e.calls)), "error": str(e)}
-    text = keep_not_checked(response.message.text.strip(), steps)
+    text = keep_rule_coverage(keep_not_checked(response.message.text.strip(), steps), steps)
     numbers, citations = check_text(text, steps, request)
     return {"answer_text": text, "unverified_numbers": numbers, "unverified_citations": citations,
             "usage": llm.usage_summary(llm.records_as_dicts(response.calls)), "error": None}

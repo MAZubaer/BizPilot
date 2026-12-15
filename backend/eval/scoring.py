@@ -5,6 +5,7 @@ A scenario's expected values are references, never typed-in numbers (see eval/sc
 fails loudly if a reference is wrong, e.g. a policy value that is not in the section it names.
 """
 
+import functools
 import json
 import re
 from pathlib import Path
@@ -12,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from app import prompts
+from app.db import connect_sqlite_readonly
 from app.guardrails import SCALES, extract_citations, normalise_dashes, section_matches
 from app.policies import load_chunks
 
@@ -279,6 +281,62 @@ def citation_found(text: str, doc: str, section: str, known_docs: list[str]) -> 
     return False
 
 
+# ----------------------------------------------------------------------------- amounts next to PO ids
+# The ids alone can be right while the amounts are swapped ("PO 113 (7,95,500 BDT)" when that is
+# PO 169's amount). For scenarios with expected ids, every amount written next to a PO id (up to
+# the next PO, line, ";" or sentence end) must be that PO's amount in nobo.db, unless it is a number
+# from the policies or the question (a threshold such as "above 5,00,000").
+
+# A PO id or a list of them ("PO 61", "#61", "POs 61, 113 and 169"); a list owns all its amounts.
+_ONE_ID = r"#?\s*\d{1,3}(?![\d,.]\d)"
+_PO_REF = re.compile(rf"(?:\b(?:POs?|purchase\s+orders?|orders?)\s*(?:no\.?|-)?\s*|(?<![\w#])(?=#)){_ONE_ID}"
+                     rf"(?:\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)(?:PO\s*)?{_ONE_ID})*", re.I)
+# An amount: comma-grouped (6,85,000 / 685,000) or with a scale word (6.85 lakh, 1.24 crore).
+_AMOUNT = re.compile(r"(?<![\w.,])(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?\s*(?:crores?|cr|lakhs?|lacs?)\b)", re.I)
+_SEGMENT_END = re.compile(r"\n|;|\.(?:\s|$)")
+
+
+@functools.lru_cache(maxsize=1)
+def po_amounts() -> dict[int, float]:
+    """PO id -> amount_bdt, from nobo.db (read-only)."""
+    with connect_sqlite_readonly() as conn:
+        return {int(i): float(a) for i, a in conn.execute("SELECT id, amount_bdt FROM purchase_orders")}
+
+
+@functools.lru_cache(maxsize=1)
+def policy_numbers() -> tuple[float, ...]:
+    return tuple(n for text in policy_sections().values() for n in answer_numbers(text))
+
+
+def _amount_value(raw: str) -> float:
+    return answer_numbers(raw)[0]
+
+
+def _close(a: float, b: float, pct: float) -> bool:
+    return abs(a - b) <= abs(b) * pct / 100 + 1e-9
+
+
+def wrong_amounts(text: str, question: str = "") -> list[int]:
+    """PO ids with an amount next to them that is not their amount in nobo.db (1% for rounding,
+    e.g. 7.95 lakh for 7,95,500) and not a policy or question number."""
+    amounts, allowed = po_amounts(), policy_numbers() + tuple(answer_numbers(question))
+    refs = list(_PO_REF.finditer(text))
+    wrong = []
+    for i, ref in enumerate(refs):
+        pos = [int(n) for n in re.findall(r"\d{1,3}", ref.group(0)) if int(n) in amounts]
+        if not pos:
+            continue
+        segment = text[ref.end(): refs[i + 1].start() if i + 1 < len(refs) else len(text)]
+        if cut := _SEGMENT_END.search(segment):
+            segment = segment[:cut.start()]
+        for raw in _AMOUNT.findall(segment):
+            value = _amount_value(raw)
+            if not any(_close(value, amounts[po], 1) for po in pos) and not any(_close(value, n, 0.1) for n in allowed):
+                wrong.append(pos[-1])
+                break
+    return sorted(set(wrong))
+
+
 def score_text(text: str, scenario: dict, known_docs: list[str], unverified: list[str] = (),
                unverified_citations: list[str] = ()) -> dict:
     """Correctness and citations of one answer. Returns {correct, citations_ok, reasons, facts}.
@@ -295,6 +353,8 @@ def score_text(text: str, scenario: dict, known_docs: list[str], unverified: lis
     for item in scenario["must_not"]:
         if reason := check_must_not(text, item):
             reasons.append(f"must not: {reason}")
+    if any(f["kind"] == "ids" for f in scenario["expected_facts"]):
+        reasons += [f"wrong amount for PO {po}" for po in wrong_amounts(text, scenario.get("question", ""))]
     if unverified or unverified_citations:
         flagged = [f"numbers {', '.join(unverified)}"] if unverified else []
         flagged += [f"citations {'; '.join(unverified_citations)}"] if unverified_citations else []

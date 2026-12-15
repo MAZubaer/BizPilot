@@ -34,7 +34,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app import config, llm, tracing
 from app.agents.data_agent import run_data_agent
 from app.agents.doc_agent import run_doc_agent, sources_for
-from app.agents.evidence import all_hits, step_context, step_from_data, step_from_doc
+from app.agents.evidence import all_hits, rules_to_check, step_context, step_from_data, step_from_doc
 from app.agents.report_agent import final_answer, write_report
 from app.agents.supervisor import PlanError, make_plan, replan
 from app.memory import open_checkpointer
@@ -125,14 +125,15 @@ def run_step(state: BizState) -> dict:
     index = len(state["steps"])
     spec = state["plan"]["steps"][index]
     # Each agent gets the supervisor's sub-question, the user's original request and earlier results.
-    kwargs = {"context": step_context(state["steps"]), "original": state["request"]}
+    kwargs = {"context": step_context(state["steps"], for_data=spec["agent"] == "data"), "original": state["request"]}
     if spec["agent"] == "data":
         # After a doc step the data step checks records against policy rules (a compliance check,
-        # one query per rule): it gets more tool calls.
+        # one query per rule): it gets more tool calls and the doc steps' sections to cover.
         after_doc = any(s["agent"] == "doc" for s in state["steps"])
         limit = config.DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS if after_doc else config.DATA_AGENT_MAX_TOOL_CALLS
         step = step_from_data(index + 1, spec["question"],
-                              run_data_agent(spec["question"], **kwargs, max_tool_calls=limit))
+                              run_data_agent(spec["question"], **kwargs, max_tool_calls=limit,
+                                             rules=rules_to_check(state["steps"])))
     else:
         step = step_from_doc(index + 1, spec["question"], run_doc_agent(spec["question"], **kwargs))
     return {"steps": state["steps"] + [step]}

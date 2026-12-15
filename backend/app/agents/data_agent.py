@@ -12,8 +12,13 @@ Graph:  START -> model -> (tool call?) -> tools -> model -> ... -> check -> (rep
 - Tool errors go back to the model as the tool result, so it can fix its arguments.
 - Numbers guardrail: if the answer has numbers the model was never shown (its tool views: max 30
   rows + summaries, earlier-step context and the question itself; not the hidden rows), the model gets ONE repair
-  turn (with one extra tool call allowed). Numbers still unverified after that are returned in
-  `unverified_numbers` so the frontend can flag them.
+  turn (with one extra tool call allowed). The same goes for a record id ("PO 114") that is not the
+  id of a row it was shown (guardrails.check_ids), and for a number written next to the wrong record
+  (guardrails.wrong_pairs: "PO 113 (7,95,500)" when 7,95,500 is PO 169's). Anything still unverified after that is
+  returned in `unverified_numbers` so the frontend can flag them.
+- Rule coverage: after a doc step, a step that checks records must name every rule section it was
+  given (with its result, or "Not checked: Section X - <reason>"). A skipped section is part of
+  the same repair turn; still skipped after it -> "Not checked: Section X - not verified" is added.
 """
 
 import json
@@ -28,7 +33,8 @@ from langgraph.graph.message import add_messages
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app import config, llm, tracing
-from app.guardrails import check_numbers
+from app.guardrails import (check_numbers, missing_sections, not_checked_lines, section_list, unverified_values,
+                            wrong_pairs)
 from app.prompts import data_agent_prompt, with_context
 from app.tools.analyse import analyse
 from app.tools.calculator import calculate
@@ -98,9 +104,15 @@ TOOLS = [
 
 FINAL_ANSWER_NOTE = ("No more tool calls are allowed. Answer now in plain text using only the tool "
                      "results above. If something could not be done, say so briefly.")
-REPAIR_NOTE = ("Check your answer: these numbers are not in the tool results you were shown: {numbers}. Rewrite the full "
-               "answer: remove them or replace them with numbers that appear in the tool results. You may "
+REPAIR_NOTE = ("Check your answer: these numbers or record ids are not in the tool results you were shown: {numbers}. "
+               "Rewrite the full answer: remove them or replace them with numbers that appear in the tool "
+               "results (a record id must be the id of a row you were shown). You may "
                "make one more tool call if you need a number you do not have yet. Do not mention this check.")
+PAIRING_NOTE = ("These numbers are written next to the wrong record (they are another record's values): "
+                "{pairs}. Copy each record's numbers from its own row.")
+COVERAGE_NOTE = ("You did not check {sections}: check {it} with a query, or add a line \"Not checked: Section "
+                 "<number> - <reason>\". Rewrite the full answer; you may make one more tool call. Do not "
+                 "mention this check.")
 
 # ----------------------------------------------------------------------------- tool execution
 
@@ -160,7 +172,8 @@ class DataAgentState(TypedDict):
     llm_calls: Annotated[list[dict], operator.add]
     tool_limit: int        # DATA_AGENT_MAX_TOOL_CALLS (or the compliance limit); the repair turn allows one more
     model_limit: int       # safety stop: tool limit + DATA_AGENT_EXTRA_MODEL_CALLS
-    repair: dict | None    # {draft, flagged_numbers} once the one repair turn has run
+    repair: dict | None    # {draft, flagged_numbers[, missing_sections]} once the one repair turn has run
+    rules: list[dict]      # policy sections from earlier doc steps that a record check must cover
     error: str | None
 
 
@@ -169,8 +182,10 @@ ROWS_OMITTED = "omitted to save tokens (sent in full earlier); the summary below
 
 def shrink_old_results(messages: list[BaseMessage]) -> list[BaseMessage]:
     """Keep each LLM call small: only the latest DATA_AGENT_FULL_RESULTS_KEPT tool results keep
-    their rows; older ones keep result_id, summary and stats. (The state keeps everything; this
-    only changes what is sent. The number check still uses the full results.)"""
+    their rows; older ones keep result_id, summary and stats. A result with at most
+    DATA_AGENT_SMALL_RESULT_ROWS rows always keeps them: those are usually the findings (e.g. the 3
+    POs that broke a rule), and they cost few tokens. (The state keeps everything; this only
+    changes what is sent. The number check still uses the full results.)"""
     tool_positions = [i for i, m in enumerate(messages) if isinstance(m, ToolMessage)]
     old = set(tool_positions[:-config.DATA_AGENT_FULL_RESULTS_KEPT] if config.DATA_AGENT_FULL_RESULTS_KEPT
               else tool_positions)
@@ -181,7 +196,8 @@ def shrink_old_results(messages: list[BaseMessage]) -> list[BaseMessage]:
                 content = json.loads(m.content)
             except (TypeError, ValueError):
                 content = None
-            if isinstance(content, dict) and isinstance(content.get("rows"), list):
+            if (isinstance(content, dict) and isinstance(content.get("rows"), list)
+                    and len(content["rows"]) > config.DATA_AGENT_SMALL_RESULT_ROWS):
                 content["rows"] = ROWS_OMITTED
                 m = ToolMessage(json.dumps(content, default=str, separators=(",", ":")),
                                 tool_call_id=m.tool_call_id, name=m.name, status=m.status)
@@ -260,20 +276,42 @@ def _tool_summary(content: dict) -> str:
 
 
 def _unverified(answer: str, results: dict) -> list[str]:
-    return [n["text"] for n in check_numbers(answer, results) if not n["verified"]]
+    """Numbers not in the results, and record ids ("PO 114") not among the rows shown."""
+    return unverified_values(answer, results)
+
+
+def _missing_rules(state: DataAgentState, answer: str) -> list[dict]:
+    """Rule sections from earlier doc steps that the answer neither checks nor lists as not checked.
+    Only for a step that looked at records (a calculator-only step has no records to check)."""
+    queried = any(c["tool"] in ("sql_query", "analyse") for c in state["tool_log"])
+    return missing_sections(answer, state["rules"]) if state["rules"] and queried else []
 
 
 def check_answer(state: DataAgentState) -> dict:
-    """Numbers guardrail: one repair turn if the answer has numbers the model was never shown.
-    Only what the model saw counts (llm_view rows + summaries, earlier-step context): a number
-    that exists only in rows it never saw (row 31+) can only be a copying error or a guess."""
+    """Guardrails with ONE repair turn: numbers (or record ids) the model was never shown, and
+    rule sections it skipped. Only what the model saw counts (llm_view rows + summaries,
+    earlier-step context): a number that exists only in rows it never saw (row 31+) can only be a
+    copying error or a guess."""
     answer = state["messages"][-1].text
-    unverified = _unverified(answer, state["seen"])
-    if (not unverified or state["repair"]
+    flagged = _unverified(answer, state["seen"])        # numbers, ids and wrong pairs
+    pairs = wrong_pairs(answer, state["seen"])
+    unverified = [u for u in flagged if u not in pairs]
+    missing = _missing_rules(state, answer)
+    if ((not flagged and not missing) or state["repair"]
             or state["model_calls"] >= state["model_limit"]):
         return {}
-    note = REPAIR_NOTE.format(numbers=", ".join(unverified))
-    return {"messages": [HumanMessage(note)], "repair": {"draft": answer, "flagged_numbers": unverified},
+    notes = []
+    if unverified:
+        notes.append(REPAIR_NOTE.format(numbers=", ".join(unverified)))
+    if pairs:
+        notes.append(PAIRING_NOTE.format(pairs="; ".join(pairs)) + ("" if unverified else
+                     " Rewrite the full answer. Do not mention this check."))
+    if missing:
+        notes.append(COVERAGE_NOTE.format(sections=section_list(missing), it="it" if len(missing) == 1 else "each"))
+    repair = {"draft": answer, "flagged_numbers": flagged}
+    if missing:
+        repair["missing_sections"] = [r["section"] for r in missing]
+    return {"messages": [HumanMessage(" ".join(notes))], "repair": repair,
             "tool_limit": state["tool_calls_used"] + 1}
 
 
@@ -311,14 +349,16 @@ NO_ANSWER = "I could not finish this analysis within the tool-call limit. Please
 
 def run_data_agent(question: str, history: list[BaseMessage] | None = None,
                    context: str | None = None, original: str | None = None,
-                   max_tool_calls: int | None = None) -> dict:
+                   max_tool_calls: int | None = None, rules: list[dict] | None = None) -> dict:
     """Answer one data question. Returns answer_text, numbers_used, unverified_numbers,
     repair ({draft, flagged_numbers} or None), charts, tool_calls, usage and error.
     `max_tool_calls`: DATA_AGENT_MAX_TOOL_CALLS by default; the graph passes
     DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS for a compliance check.
     `context` = results of earlier steps; its numbers count as tool results (they came from
     earlier steps' tools), e.g. the approval limits a doc step found. `original` = the user's own
-    request when `question` is a supervisor sub-question (the prompt says to follow it on conflicts)."""
+    request when `question` is a supervisor sub-question (the prompt says to follow it on conflicts).
+    `rules` = policy sections from earlier doc steps ({doc_name, section, title}): when the agent
+    checks records, each must be in the answer (with its result or a "Not checked:" line)."""
     start = time.perf_counter()
     max_tool_calls = max_tool_calls or config.DATA_AGENT_MAX_TOOL_CALLS
     # Evidence besides the tool views: earlier-step context and the numbers the user and the
@@ -330,7 +370,7 @@ def run_data_agent(question: str, history: list[BaseMessage] | None = None,
              "model_calls": 0, "results": {}, "seen": given, "charts": [],
              "tool_log": [], "llm_calls": [],
              "tool_limit": max_tool_calls, "model_limit": max_tool_calls + config.DATA_AGENT_EXTRA_MODEL_CALLS,
-             "repair": None, "error": None},
+             "repair": None, "rules": rules or [], "error": None},
             {"recursion_limit": 4 * (max_tool_calls + config.DATA_AGENT_EXTRA_MODEL_CALLS)},
         )
     final = state["messages"][-1]
@@ -342,11 +382,14 @@ def run_data_agent(question: str, history: list[BaseMessage] | None = None,
         answer = NO_ANSWER
         error = error or ("tool-call limit reached without an answer"
                           if state["tool_calls_used"] >= state["tool_limit"] else "the model gave no answer")
+    missing = _missing_rules(state, answer) if not error else []
+    if missing:   # still skipped after the repair turn: say so, nothing is silently left out
+        answer = "\n".join([answer.rstrip(), *not_checked_lines(missing)])
     numbers = check_numbers(answer, state["seen"])
     return {
         "answer_text": answer.strip(),
         "numbers_used": numbers,
-        "unverified_numbers": [n["text"] for n in numbers if not n["verified"]],  # for the UI to flag
+        "unverified_numbers": _unverified(answer, state["seen"]),  # numbers and record ids, for the UI to flag
         "repair": state["repair"],  # None, or {draft, flagged_numbers} when a repair turn ran
         "charts": state["charts"],
         "tool_calls": state["tool_log"],

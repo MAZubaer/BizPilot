@@ -15,7 +15,7 @@ const LOOK: Record<string, { tag: string; color: string; halo: string }> = {
 
 const PROVIDER_NAMES: Record<string, string> = { groq: "Groq", gemini: "Gemini", cloudflare: "Cloudflare" };
 
-/** "Groq → Qwen → Gemini → Cloudflare": the providers (and Qwen, Groq's second family) in order. */
+/** "Groq → Qwen → Cloudflare → Gemini": the providers (and Qwen, Groq's second family) in order. */
 export function chainText(chain: { provider: string; model: string }[]): string {
   const names = chain.map((c) => (c.model.startsWith("qwen") ? "Qwen" : (PROVIDER_NAMES[c.provider] ?? c.provider)));
   return [...new Set(names)].join(" → ");

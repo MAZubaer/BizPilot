@@ -6,7 +6,8 @@ A "step result" is a plain-JSON dict (it is saved in the checkpointer):
      unverified_numbers, unverified_citations, repair, usage,
      tool_calls [{tool, args, ok, error}] (for diagnosis: what was called and what failed, no rows)}
 
-- step_context(): short summary of earlier steps, given to the next step's agent.
+- step_context(): short summary of earlier steps, given to the next step's agent (for a data step
+  also the doc steps' sections as a "Rules to check" list: rules_to_check()).
 - evidence_text(): the step results the report and final-answer LLM may use.
 - check_text(): numbers must come from tool results of ANY step, retrieved policy text, the user's
   request or a step question; citations must be sections that a doc step retrieved.
@@ -15,7 +16,7 @@ A "step result" is a plain-JSON dict (it is saved in the checkpointer):
 import json
 
 from app import config
-from app.guardrails import check_citations, check_numbers
+from app.guardrails import check_citations, unverified_values
 
 
 def jsonable(value):
@@ -68,14 +69,45 @@ def step_from_doc(index: int, question: str, out: dict) -> dict:
     })
 
 
-def step_context(steps: list[dict]) -> str | None:
-    """'Step 1 (doc): question -> result' for each earlier step; each result cut to STEP_CONTEXT_MAX_CHARS."""
+def rules_to_check(steps: list[dict]) -> list[dict]:
+    """The rule list of the doc steps: every section their answers cite, in order, once:
+    [{doc_name, section, title}]. A data step after them must check each one (or say why not)."""
+    rules, seen = [], set()
+    for s in steps:
+        if s["agent"] != "doc" or not s["ok"]:
+            continue
+        for src in s["sources"]:
+            key = (src["doc_name"], src["section"])
+            if src.get("cited") and key not in seen:
+                seen.add(key)
+                rules.append({"doc_name": src["doc_name"], "section": src["section"], "title": src.get("title") or ""})
+    return rules
+
+
+def checks_records(step: dict) -> bool:
+    """A data step that looked at database records (not only the calculator, e.g. 2500 x 3 nights)."""
+    return step["agent"] == "data" and any(c["tool"] in ("sql_query", "analyse") for c in step["tool_calls"])
+
+
+def checklist(rules: list[dict]) -> str:
+    """'Rules to check ...: 1. §3.1 approval limits; 2. §4.1 three-quotation rule.'"""
+    items = [f"{i}. §{r['section']} {r['title'].lower()}".rstrip() for i, r in enumerate(rules, 1)]
+    return ("Rules to check (when checking records against the policy; check each one, or write "
+            "\"Not checked: Section <number> - <reason>\"): " + "; ".join(items) + ".")
+
+
+def step_context(steps: list[dict], for_data: bool = False) -> str | None:
+    """'Step 1 (doc): question -> result' for each earlier step; each result cut to STEP_CONTEXT_MAX_CHARS.
+    for_data: also the doc steps' sections as a numbered checklist for the data step."""
     if not steps:
         return None
     parts = []
     for s in steps:
         text = s["answer_text"] if s["ok"] else f"(failed: {s['error']})"
         parts.append(f"Step {s['index']} ({s['agent']}): {s['question']}\nResult: {text[:config.STEP_CONTEXT_MAX_CHARS]}")
+    rules = rules_to_check(steps) if for_data else []
+    if rules:
+        parts.append(checklist(rules))
     return "\n\n".join(parts)
 
 
@@ -112,7 +144,7 @@ def all_hits(steps: list[dict]) -> list[dict]:
 
 
 def check_text(text: str, steps: list[dict], request: str | None = None) -> tuple[list[str], list[str]]:
-    """(unverified numbers, unverified citations) of a text written from the step results."""
-    numbers = [n["text"] for n in check_numbers(text, number_pool(steps, request)) if not n["verified"]]
+    """(unverified numbers and record ids, unverified citations) of a text written from the step results."""
+    numbers = unverified_values(text, number_pool(steps, request))   # also wrong record ids ("PO 114")
     citations = [c["text"] for c in check_citations(text, all_hits(steps)) if not c["verified"]]
     return numbers, citations

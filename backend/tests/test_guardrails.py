@@ -117,3 +117,150 @@ def test_broken_comma_grouping_is_never_verified():
         ("42,47,65,678", True), ("424,765,678", True)]
     assert [n["bad_grouping"] for n in extract_numbers("6,85,000 1,000 81,152 12,3,456 1,2345")] == \
         [False, False, False, True, True]
+
+
+# ----------------------------------------------------------------------------- record ids
+
+from app.agents.evidence import check_text                                      # noqa: E402
+from app.guardrails import check_ids, extract_id_refs, unverified_values       # noqa: E402
+
+# What the model was shown: one purchase order row (PO 113). 114 is in the results, but as a
+# count, not as an id, so check_numbers alone would accept "PO 114".
+SHOWN_113 = {"r1": {"result_id": "r1", "sql": "SELECT id, amount_bdt, approved_by_role, 114 AS n FROM "
+                    "purchase_orders WHERE id = 113", "truncated": False, "rows_shown": 1, "total_rows": 1,
+                    "rows": [{"id": 113, "amount_bdt": 1240000.0, "approved_by_role": "Manager", "n": 114}]}}
+
+
+@pytest.mark.parametrize("text, refs", [
+    ("PO 113 broke 3.1", ["PO 113"]),
+    ("POs 61, 113 and 169 were late", ["PO 61", "PO 113", "PO 169"]),
+    ("Purchase orders PO 61, PO 114, and PO 169", ["PO 61", "PO 114", "PO 169"]),
+    ("order #113 and purchase order no. 7", ["order 113", "PO 7"]),
+    ("ID 113; ID: 5; see #113", ["ID 113", "ID 5", "#113"]),
+])
+def test_record_references_are_found_in_common_forms(text, refs):
+    assert [r["text"] for r in extract_id_refs(text)] == refs
+
+
+@pytest.mark.parametrize("text", [
+    "an order of BDT 6,85,000", "orders above BDT 5,00,000", "PO amounts of 12.4 lakh",
+    "orders in 2026-07", "in order to approve", "the #1 product", "Section 3.1 of the policy"])
+def test_amounts_dates_and_ranks_are_not_record_ids(text):
+    assert extract_id_refs(text) == []
+
+
+def test_wrong_record_id_is_flagged_even_when_the_number_is_in_the_results():
+    answer = "PO 114 (BDT 12.4 lakh) was approved by a Manager."
+    assert all(n["verified"] for n in check_numbers(answer, SHOWN_113))      # the old check passes it
+    assert [(r["text"], r["verified"]) for r in check_ids(answer, SHOWN_113)] == [("PO 114", False)]
+    assert unverified_values(answer, SHOWN_113) == ["PO 114"]
+
+
+def test_correct_record_ids_and_amounts_pass():
+    for answer in ["PO 113 (BDT 12.4 lakh) was approved by a Manager.", "Order #113 broke the rule.",
+                   "Purchase order 113, worth BDT 12,40,000, needed a Director."]:
+        assert unverified_values(answer, SHOWN_113) == [], answer
+    # 6,85,000 is an amount (not in the results): a number to flag, never an id.
+    assert unverified_values("PO 113 is BDT 6,85,000.", SHOWN_113) == ["6,85,000"]
+
+
+def test_ids_must_belong_to_the_table_the_reference_names():
+    shown = {"r1": {"sql": "SELECT id, name FROM divisions", "rows": [{"id": 4, "name": "Textiles"}]},
+             "r2": {"sql": "SELECT division_id, SUM(amount_bdt) AS total FROM purchase_orders GROUP BY division_id",
+                    "rows": [{"division_id": 2, "total": 5.0}]}}
+    assert [r["verified"] for r in check_ids("PO 4 and PO 2", shown)] == [False, False]   # not PO ids
+    assert [r["verified"] for r in check_ids("ID 4 and ID 2", shown)] == [True, True]     # any table
+
+
+def test_ids_named_in_the_request_or_earlier_context_count():
+    given = {"request": ["Is PO 114 compliant?"], "context": "Step 1 found that PO 61 broke rule 4.1."}
+    assert unverified_values("PO 114 and PO 61 are fine.", given) == []
+    assert unverified_values("PO 62 is fine.", given) == ["62"]     # flagged once (as a number)
+
+
+def test_final_answer_check_flags_wrong_record_ids():
+    step = {"index": 1, "question": "Which POs broke the approval rule?", "hits": [],
+            "tool_results": {f"s1.{k}": v for k, v in SHOWN_113.items()}}
+    assert check_text("PO 114 was approved by a Manager.", [step], "Which POs broke it?") == (["PO 114"], [])
+    assert check_text("PO 113 was approved by a Manager.", [step], "Which POs broke it?") == ([], [])
+
+
+# ----------------------------------------------------------------------------- rule coverage
+
+from app.guardrails import missing_sections, mentioned_sections, not_checked_lines, section_list   # noqa: E402
+
+RULES = [{"doc_name": "Procurement Policy", "section": "3.1", "title": "Approval limits"},
+         {"doc_name": "Procurement Policy", "section": "4.1", "title": "Three-quotation rule"}]
+
+
+def test_sections_named_in_an_answer_count_as_covered():
+    assert [m["section"] for m in mentioned_sections(
+        "PO 61 broke Section 3.1; §4.1 and rule 3.4 too (Procurement Policy, Sections 5.1 and 5.2).")] == \
+        ["3.1", "4.1", "5.1", "5.2", "3.4"]
+    assert missing_sections("PO 61 broke Section 3.1. Not checked: Section 4.1 - no calls left.", RULES) == []
+    assert missing_sections("PO 61 broke rule 3.1a.", RULES) == [RULES[1]]           # a part covers 3.1
+    assert missing_sections("PO 61 broke Section 3.", RULES) == RULES                # "Section 3" is too vague
+    assert missing_sections("PO 61 broke Leave Policy, Section 4.1.", RULES[1:]) == RULES[1:]   # other document
+
+
+def test_skipped_sections_are_named_for_the_repair_and_the_automatic_lines():
+    assert section_list(RULES[1:]) == "Section 4.1" and section_list(RULES) == "Sections 3.1 and 4.1"
+    assert not_checked_lines(RULES[1:]) == ["Not checked: Section 4.1 - not verified"]
+
+
+def test_section_labels_are_not_numbers_to_check():
+    assert extract_numbers("§4.1, rule 3.4 and Section 5.2 apply") == []
+
+
+# ----------------------------------------------------------------------------- id-amount pairing
+
+from app.guardrails import wrong_pairs   # noqa: E402
+
+THREE_POS = {"r1": {"sql": "SELECT id, amount_bdt, quotations_received FROM purchase_orders WHERE x",
+                    "rows": [{"id": 61, "amount_bdt": 685000.0, "quotations_received": 3},
+                             {"id": 113, "amount_bdt": 1240000.0, "quotations_received": 2},
+                             {"id": 169, "amount_bdt": 795500.0, "quotations_received": 3}]},
+             "context": "Above BDT 5,00,000 a Director must approve (Procurement Policy, Section 3.1)."}
+
+
+def test_amounts_written_next_to_the_wrong_record_are_flagged():
+    """X02: every number is somewhere in the results, every id was shown, but two are swapped."""
+    answer = "PO 61 (6,85,000 BDT), PO 113 (7,95,500 BDT), and PO 169 (12,40,000 BDT) needed a Director."
+    assert all(n["verified"] for n in check_numbers(answer, THREE_POS))
+    assert wrong_pairs(answer, THREE_POS) == ["7,95,500 next to PO 113", "12,40,000 next to PO 169"]
+    assert unverified_values(answer, THREE_POS) == ["7,95,500 next to PO 113", "12,40,000 next to PO 169"]
+    assert wrong_pairs("PO 113 had 3 quotations.", THREE_POS) == ["3 next to PO 113"]   # any column
+
+
+@pytest.mark.parametrize("answer", [
+    "PO 61 (6,85,000 BDT), PO 113 (12.4 lakh) and PO 169 (7.95 lakh) needed a Director.",
+    "PO 113 was above the 5,00,000 BDT limit (Section 3.1).",                  # a threshold from the context
+    "POs 61, 113 and 169 were 6.85 lakh, 12.4 lakh and 7.95 lakh.",            # a list owns its values
+    "PO 113 broke the rule. PO 169: 7,95,500 BDT.",                            # sentences are separate
+    "PO 7 (7,95,500 BDT)",                                                     # PO 7 was never shown
+])
+def test_right_amounts_thresholds_and_lists_pass(answer):
+    assert wrong_pairs(answer, THREE_POS) == []
+
+
+def test_final_answer_check_flags_wrong_pairs():
+    step = {"index": 1, "question": "Which POs broke it?", "hits": [],
+            "tool_results": {"s1.r1": THREE_POS["r1"]}}
+    numbers, _ = check_text("PO 113 (7,95,500 BDT) broke it.", [step], "Which POs broke it?")
+    assert numbers == ["7,95,500 next to PO 113"]
+
+
+def test_citations_with_special_spaces_are_found():
+    for space in (" ", " ", " "):
+        [c] = extract_citations(f"(Procurement{space}Policy, Section{space}3.1)")
+        assert (c["doc_name"], c["section"]) == ("Procurement Policy", "3.1")
+    hits = [{"doc_name": "Procurement Policy", "section": "3.1"}]
+    assert check_citations("(Procurement Policy, Section 3.1)", hits)[0]["verified"] is True
+
+
+@pytest.mark.parametrize("text", ["(Procurement Policy, Section 3.1 / 3.3)", "(Procurement Policy, Section 3.1/3.3)",
+                                  "§ 3.1 / § 3.3"])
+def test_a_slash_separates_cited_sections(text):
+    assert [c["section"] for c in extract_citations(text)] == ["3.1", "3.3"]
+    rules = [{"doc_name": "Procurement Policy", "section": s} for s in ("3.1", "3.3")]
+    assert missing_sections(text, rules) == []          # X01's final answer: 3.3 is covered

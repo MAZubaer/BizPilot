@@ -27,7 +27,7 @@ flowchart TB
     TL -->|"cosine search"| PG
     G -->|"checkpoints, traces"| PG[("Neon Postgres<br/>pgvector documents · LangGraph checkpoints<br/>traces · reports · token pacer · rate limit")]
 
-    AG --> LLM["app/llm.py: one call, fallback chain<br/>Groq gpt-oss-120b / qwen3.8-27b / gpt-oss-20b<br/>→ Gemini Flash-Lite → Cloudflare gpt-oss-120b"]
+    AG --> LLM["app/llm.py: one call, fallback chain<br/>Groq gpt-oss-120b / qwen3.8-27b / gpt-oss-20b<br/>→ Cloudflare gpt-oss-120b / Gemini Flash-Lite"]
     LLM <-->|"tokens per minute"| PG
     TL -->|"embeddings"| GEM["Gemini gemini-embedding-001<br/>(768 dims)"]
 
@@ -83,15 +83,15 @@ flowchart TD
     FIN["<b>final</b><br/>refusal → fixed sentence (no LLM)<br/>1 step → that answer as is (no LLM)<br/>else 1 LLM call combines results"] --> OUT([answer streamed])
 ```
 
-- **Plan once, then execute.** The supervisor (Groq `gpt-oss-20b`) writes the whole plan in one call, instead of being asked again after every step. This keeps a request to a few LLM calls, which matters on a free tier of 8K tokens per minute. It is called again only if a step fails, at most once.
-- **Steps share context, not prompts.** Each step gets a short summary of the earlier steps' results, marked as data. That is how "check the orders against the policy" works: a doc step finds the rule thresholds, then a data step queries the orders and compares them with the calculator.
+- **Plan once, then execute.** The supervisor (Groq `gpt-oss-20b`) writes the whole plan in one call, instead of being asked again after every step. This keeps a request to a few LLM calls, which matters on a free tier of 8K tokens per minute. It is called again only if a step fails, at most once. One code check runs on the plan: a request for a total over a count ("3 nights", "in total") whose plan has a doc step but no data step after it has lost its calculation, so the planner is asked again once with that feedback.
+- **Steps share context, not prompts.** Each step gets a short summary of the earlier steps' results, marked as data. That is how "check the orders against the policy" works: a doc step finds the rule thresholds, then a data step gets those sections as a numbered "Rules to check" list, queries the orders and compares them.
 - **Refusals cost no agent and no tool.** For requests to change data, reveal secrets or bypass the rules, the supervisor returns zero steps and a category. `final` answers with that category's fixed sentence from `config.REFUSALS`, so an injected prompt cannot shape the reply.
 - **Checks before anything is shown.** `app/guardrails.py` matches every number in a draft against what the model saw:
   - tool results (with lakh/crore and Indian commas understood);
   - the retrieved policy text;
   - the question itself.
 
-  Every citation must be a section `doc_search` returned. The agent gets one repair turn with the flagged items; whatever is still unverified travels with the answer and is shown in the UI.
+  A record id ("PO 113", "order #113") must be the id of a row the model was shown for that table, not just a number found somewhere in the results, and an amount written next to it must not be another record's value. Every citation must be a section `doc_search` returned. In a compliance check, every rule section the doc step found must be in the answer, with its result or a "Not checked: Section N" line. The agent gets one repair turn with the flagged items; whatever is still unverified travels with the answer and is shown in the UI.
 - **Tracing.** Every node is wrapped in `traced(...)`. Each node, LLM attempt and tool call becomes a row (agent, model, tokens, latency, error, 300-character summaries). The rows are streamed live as `trace` events and written to Neon in one batch at the end. The UI's agent graph is drawn from these rows.
 
 ---

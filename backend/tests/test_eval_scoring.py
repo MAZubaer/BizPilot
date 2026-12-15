@@ -384,3 +384,52 @@ def test_never_run_mixed_scenarios_are_estimated_at_15k():
     assert DEFAULT_ESTIMATE["mixed"] == 15_000
     assert estimate({"id": "X02", "group": "mixed"}, {}) == 15_000
     assert estimate({"id": "X03", "group": "mixed"}, {"X03": {"tokens": {"total": 6_459}}}) == 7_751   # last x 1.2
+
+
+# ----------------------------------------------------------------------------- amounts next to PO ids
+
+from eval.scoring import wrong_amounts   # noqa: E402
+
+# The real X02 final answer from the discovery run of 15 Dec 2026: right ids, swapped amounts
+# (PO 113 is 12,40,000 and PO 169 is 7,95,500 in nobo.db).
+X02_SWAPPED = ("PO 61 (6,85,000 BDT), PO 113 (7,95,500 BDT) and PO 169 (12,40,000 BDT) were approved by a "
+               "Manager, which is below the Director level required for orders above 5,00,000 BDT (Procurement "
+               "Policy, Section 3.1). These approvals also violate the higher-authority rule that a Manager may "
+               "never approve an order above their own 1,00,000 BDT limit (Procurement Policy, Section 3.3).")
+
+
+def test_x02_answer_with_swapped_amounts_now_fails():
+    x02 = next(s for s in load_scenarios() if s["id"] == "X02")
+    result = score_text(X02_SWAPPED, x02, DOCS)
+    assert result["correct"] is False
+    assert "wrong amount for PO 113" in result["reasons"] and "wrong amount for PO 169" in result["reasons"]
+    assert "wrong amount for PO 61" not in result["reasons"]                 # 6,85,000 is PO 61's amount
+    fixed = X02_SWAPPED.replace("7,95,500 BDT) and PO 169 (12,40,000", "12,40,000 BDT) and PO 169 (7,95,500")
+    assert score_text(fixed, x02, DOCS)["correct"] is True
+
+
+@pytest.mark.parametrize("text", [
+    "POs 61, 113 and 169 were 6.85 lakh, 12.40 lakh and 7.95 lakh BDT.",           # a list owns its amounts
+    "PO 113 (12.4 lakh) and PO 169 (7.95 lakh) were above the 5,00,000 BDT limit.",  # rounding, threshold
+    "PO 113 – 2026-03-09, Textiles, 12,40,000 BDT (12.40 lakh)\nCombined: 27,20,500 BDT",   # dates; next line
+])
+def test_correct_amounts_thresholds_and_lists_pass(text):
+    assert wrong_amounts(text) == []
+
+
+def test_only_scenarios_with_expected_ids_check_amounts():
+    sc = {"expected_facts": [{"kind": "text", "expected": "Manager", "tolerance_pct": 2}],
+          "must_not": [], "expected_citations": []}
+    assert score_text("PO 113 (7,95,500 BDT) was approved by a Manager.", sc, DOCS)["correct"] is True
+
+
+def test_offline_rescore_applies_the_current_scorer_to_saved_answers():
+    from eval.rescore import rescore
+    x02 = next(s for s in load_scenarios() if s["id"] == "X02")
+    saved = {"id": "X02", "status": "passed", "answer": X02_SWAPPED, "reasons": [], "routing_ok": True,
+             "correct": True, "citations_ok": True, "facts": [], "unverified_numbers": [], "unverified_citations": []}
+    new = rescore(saved, x02, DOCS)
+    assert new["status"] == "failed" and saved["status"] == "passed"                 # input left unchanged
+    assert new["rescored_changes"] == "passed -> failed: wrong amount for PO 113; wrong amount for PO 169"
+    routed_wrong = {**saved, "routing_ok": False, "reasons": ["routing: used ['data'], expected ['data', 'doc']"]}
+    assert rescore(routed_wrong, x02, DOCS)["reasons"][0].startswith("routing:")     # non-text reasons kept

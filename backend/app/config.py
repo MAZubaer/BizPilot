@@ -33,12 +33,15 @@ CLOUDFLARE_MODEL = "@cf/openai/gpt-oss-120b"
 CLOUDFLARE_BASE_URL = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
 
 # --- Fallback chain per role (PLAN.md 4.1): (provider, model) pairs, tried in order ---
-# Cloudflare is last: a free daily neuron budget, and llm.CloudflareChat sends "" instead of null
-# content on tool-call messages (Workers AI answered null with HTTP 400; fixed and checked Dec 2026).
+# llm.CloudflareChat sends "" instead of null content on tool-call messages (Workers AI answered
+# null with HTTP 400; fixed and checked Dec 2026).
+# Small roles (routing, doc, final): Cloudflare last, its free daily neuron budget is kept for data.
 SMALL_CHAIN = [("groq", SUPERVISOR_MODEL), ("groq", QWEN_MODEL), ("groq", AGENT_MODEL),
                ("gemini", FALLBACK_MODEL), ("cloudflare", CLOUDFLARE_MODEL)]
+# Large roles (data, report): Cloudflare before Gemini, because it runs the same gpt-oss-120b as
+# Groq; Flash-Lite followed multi-rule compliance checks less well (eval X01, Dec 2026).
 LARGE_CHAIN = [("groq", AGENT_MODEL), ("groq", QWEN_MODEL), ("groq", SUPERVISOR_MODEL),
-               ("gemini", FALLBACK_MODEL), ("cloudflare", CLOUDFLARE_MODEL)]
+               ("cloudflare", CLOUDFLARE_MODEL), ("gemini", FALLBACK_MODEL)]
 ROLE_CHAINS = {"routing": SMALL_CHAIN, "doc": SMALL_CHAIN, "final": SMALL_CHAIN,
                "data": LARGE_CHAIN, "report": LARGE_CHAIN}
 ROLE_TEMPERATURE = {"routing": 0.0, "data": 0.1, "doc": 0.1, "report": 0.4, "final": 0.2}
@@ -75,6 +78,7 @@ DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS = 6  # a data step after a doc step (checks
 DATA_AGENT_EXTRA_MODEL_CALLS = 4  # safety stop = tool limit + 4: answer, repair (+1 tool), answer, spare
 DATA_AGENT_MAX_MODEL_CALLS = DATA_AGENT_MAX_TOOL_CALLS + DATA_AGENT_EXTRA_MODEL_CALLS   # 8 for a normal question
 DATA_AGENT_FULL_RESULTS_KEPT = 2  # latest tool results sent with rows; older ones keep only their summary
+DATA_AGENT_SMALL_RESULT_ROWS = 10  # ...except results this small: they are usually the findings (X01 lost PO 113)
 FALLING_THRESHOLD_PCT = -5.0   # "falling" = lost more than 5% from first to last month of a window
 TREND_SEASONAL_PEAK_PCT = 25.0 # trend: peak month this far above the median month = seasonal
 

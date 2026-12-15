@@ -93,8 +93,10 @@ def test_agents_come_from_config(body):
     assert list(team) == ["supervisor", "data", "doc", "report"]
     assert team["supervisor"]["model"] == config.SUPERVISOR_MODEL.split("/")[-1] == "gpt-oss-20b"
     assert team["data"]["model"] == "gpt-oss-120b" and team["report"]["model"] == "gpt-oss-120b"
-    assert team["data"]["chain"][-1] == {"provider": "cloudflare", "model": "gpt-oss-120b"}
-    assert body["agents"]["providers"] == ["groq", "gemini", "cloudflare"]
+    assert team["data"]["chain"][-2:] == [{"provider": "cloudflare", "model": "gpt-oss-120b"},
+                                          {"provider": "gemini", "model": "gemini-3.5-flash-lite"}]
+    assert team["supervisor"]["chain"][-1] == {"provider": "cloudflare", "model": "gpt-oss-120b"}
+    assert body["agents"]["providers"] == ["groq", "cloudflare", "gemini"]
 
 
 def test_no_llm_no_db_writes_and_cached(monkeypatch):

@@ -259,7 +259,7 @@ def test_prompt_says_follow_the_original_and_check_every_rule():
 def test_prompt_forbids_invented_thresholds_and_asks_for_unchecked_rules():
     prompt = data_agent_prompt()
     assert "Use only limits and thresholds stated in those results or in the request: never assume or invent one." in prompt
-    assert 'end your\n   answer with "Not checked: <rule> -' in prompt
+    assert 'end your answer with "Not checked: Section\n   <number> - <why' in prompt
     assert 'Copy every line that starts with "Not checked:" from the\n   results word for word.' in final_prompt()
 
 
@@ -284,7 +284,7 @@ def test_older_tool_results_are_sent_without_rows():
 
 
 def test_agent_sends_old_results_without_rows_but_checks_numbers_against_full_results(fake_llm):
-    script = [tool_call("sql_query", {"query": "SELECT id, amount_bdt FROM purchase_orders WHERE id <= 3"}, f"c{i}")
+    script = [tool_call("sql_query", {"query": "SELECT id, amount_bdt FROM purchase_orders WHERE id <= 12"}, f"c{i}")
               for i in range(3)] + [AIMessage("The first purchase orders are listed above.")]
     fake = fake_llm(script)
     out = run_data_agent("List the first purchase orders")
@@ -313,14 +313,50 @@ def test_prompt_says_filter_in_sql_and_one_query_per_rule():
     prompt = data_agent_prompt()
     assert "Filter in SQL (WHERE / GROUP BY): never fetch a whole table to look through it" in prompt
     assert "Write one query per rule that returns only the\n   records that break it, never all records" in prompt
-    assert "one query with a CASE on the amount bands can check the\n   approval levels" in prompt
+    assert "Check approval levels with ONE query that ranks the\n   approver's role and the role required by the amount band with CASE" in prompt
+    assert "returns only the rows\n   whose approver is below the required level" in prompt
+
+
+def test_prompt_says_to_name_every_listed_item_and_copy_ids_from_rows(fake_llm):
+    """D03: a SEASONAL summary listed two peak months and the answer named one."""
+    fake = fake_llm([AIMessage("Sales peak in 2026-03 and 2026-02.")])
+    run_data_agent("When do sales peak?")
+    system = fake.seen[0]["messages"][0].content          # the prompt the model really gets
+    assert ("When a tool result lists several items as the answer (e.g. SEASONAL peak months,\nfalling products, "
+            "pairs below target, records that break a rule), name ALL of them") in system
+    assert "copied from the id column of a row you were shown" in system
+
+
+def test_wrong_record_id_gets_a_repair_turn(fake_llm):
+    """X02: the answer named PO 114, but only PO 113 was shown. 114 is in the results (as another
+    column), so only the id check catches it; the repair turn fixes it."""
+    sql = "SELECT id, amount_bdt, approved_by_role, 114 AS n FROM purchase_orders WHERE id = 113"
+    fake = fake_llm([tool_call("sql_query", {"query": sql}, "c1"),
+                     AIMessage("PO 114 (BDT 12.4 lakh) was approved by a Manager."),
+                     AIMessage("PO 113 (BDT 12.4 lakh) was approved by a Manager.")])
+    out = run_data_agent("Which purchase orders were approved below the required level?")
+    note = fake.seen[2]["messages"][-1].content
+    assert "numbers or record ids are not in the tool results you were shown: PO 114" in note
+    assert out["repair"]["flagged_numbers"] == ["PO 114"]
+    assert out["answer_text"].startswith("PO 113") and out["unverified_numbers"] == []
+
+
+def test_wrong_record_id_left_after_repair_is_flagged_for_the_ui(fake_llm):
+    sql = "SELECT id, amount_bdt FROM purchase_orders WHERE id = 113"
+    fake_llm([tool_call("sql_query", {"query": sql}, "c1"), AIMessage("PO 113 and order #114 broke it."),
+              AIMessage("PO 113 and order #114 broke it.")])
+    out = run_data_agent("Which purchase orders broke the rule?")
+    assert out["unverified_numbers"] == ["114"]    # 114 is in no result at all: flagged once, as a number
+    fake_llm([tool_call("sql_query", {"query": sql}, "c1"), AIMessage("PO 113 broke it, worth BDT 12,40,000.")])
+    assert run_data_agent("Which purchase orders broke the rule?")["unverified_numbers"] == []
 
 
 def test_prompt_checks_single_record_rules_first_and_reports_rules_left_unchecked():
     prompt = data_agent_prompt()
     assert "Check rules about one record first (approval level, quotations)" in prompt
     assert "(e.g. split orders: same vendor within a few days) only if tool calls\n   remain" in prompt
-    assert "If a rule's numbers are missing or no tool calls are left for it, do not check it" in prompt
+    assert ("If a rule's numbers are missing, the records cannot show it (e.g. conflicts of interest) or no\n"
+            "   tool calls are left for it, do not check it") in prompt
     assert (f"At most {config.DATA_AGENT_MAX_TOOL_CALLS} tool calls per question "
             f"({config.DATA_AGENT_COMPLIANCE_MAX_TOOL_CALLS} when checking records against policy rules") in prompt
 
@@ -401,5 +437,79 @@ def test_target_answers_must_give_revenue_target_and_attainment():
 def test_prompt_says_show_names_but_always_the_purchase_order_id():
     prompt = data_agent_prompt()
     assert "Show division, region and product names instead of their ids." in prompt
-    assert "Always give each purchase order's\n   id (e.g. PO 61)." in prompt
+    assert "Always give each purchase order's\n   id (e.g. PO 61), copied from the id column" in prompt
     assert "never show an id instead of a name" not in prompt   # the old wording dropped PO ids (D07)
+
+
+# ----------------------------------------------------------------------------- rule coverage (X01)
+
+RULES = [{"doc_name": "Procurement Policy", "section": "3.1", "title": "Approval limits"},
+         {"doc_name": "Procurement Policy", "section": "4.1", "title": "Three-quotation rule"}]
+PO_113 = ("sql_query", {"query": "SELECT id, amount_bdt, approved_by_role FROM purchase_orders WHERE id = 113"})
+
+
+def test_a_skipped_rule_section_gets_the_repair_turn(fake_llm):
+    fake = fake_llm([tool_call(*PO_113, "c1"), AIMessage("PO 113 broke Section 3.1 (Manager, 12.4 lakh)."),
+                     AIMessage("PO 113 broke Section 3.1 (Manager, 12.4 lakh). Section 4.1: no order broke it.")])
+    out = run_data_agent("Check all POs against the rules", rules=RULES, max_tool_calls=6)
+    note = fake.seen[2]["messages"][-1].content
+    assert note.startswith("You did not check Section 4.1: check it with a query, or add a line "
+                           '"Not checked: Section <number> - <reason>"')
+    assert "numbers" not in note                                 # no number problem, only coverage
+    assert out["repair"] == {"draft": "PO 113 broke Section 3.1 (Manager, 12.4 lakh).", "flagged_numbers": [],
+                             "missing_sections": ["4.1"]}
+    assert out["answer_text"].endswith("Section 4.1: no order broke it.") and "not verified" not in out["answer_text"]
+
+
+def test_a_section_still_skipped_after_repair_gets_an_automatic_not_checked_line(fake_llm):
+    fake_llm([tool_call(*PO_113, "c1"), AIMessage("PO 113 broke Section 3.1."), AIMessage("PO 113 broke Section 3.1.")])
+    out = run_data_agent("Check all POs against the rules", rules=RULES, max_tool_calls=6)
+    assert out["answer_text"] == "PO 113 broke Section 3.1.\nNot checked: Section 4.1 - not verified"
+    assert out["unverified_numbers"] == []
+
+
+def test_numbers_and_skipped_sections_share_one_repair_turn(fake_llm):
+    fake = fake_llm([tool_call(*PO_113, "c1"), AIMessage("PO 113 (BDT 99 lakh) broke Section 3.1."),
+                     AIMessage("PO 113 broke Section 3.1. Not checked: Section 4.1 - no quotation data.")])
+    out = run_data_agent("Check all POs against the rules", rules=RULES, max_tool_calls=6)
+    note = fake.seen[2]["messages"][-1].content
+    assert "not in the tool results you were shown: 99 lakh" in note and "You did not check Section 4.1" in note
+    assert len(fake.seen) == 3 and out["answer_text"].endswith("Not checked: Section 4.1 - no quotation data.")
+
+
+def test_a_calculator_only_step_needs_no_rule_coverage(fake_llm):
+    """X03: doc step finds the allowance, the data step only multiplies: no records to check."""
+    fake = fake_llm([tool_call("calculator", {"expression": "2500 * 3"}, "c1"), AIMessage("The total is BDT 7,500.")])
+    out = run_data_agent("Daily allowance x 3 nights", rules=RULES[:1])
+    assert len(fake.seen) == 2 and out["repair"] is None and out["answer_text"] == "The total is BDT 7,500."
+
+
+def test_amount_next_to_the_wrong_record_gets_a_repair_turn(fake_llm):
+    sql = "SELECT id, amount_bdt FROM purchase_orders WHERE id IN (113, 169)"
+    fake = fake_llm([tool_call("sql_query", {"query": sql}, "c1"),
+                     AIMessage("PO 113 (7,95,500 BDT) and PO 169 (12,40,000 BDT) need a Director."),
+                     AIMessage("PO 113 (12,40,000 BDT) and PO 169 (7,95,500 BDT) need a Director.")])
+    out = run_data_agent("Which POs above 5 lakh were approved by a Manager?")
+    note = fake.seen[2]["messages"][-1].content
+    assert note.startswith("These numbers are written next to the wrong record (they are another record's values): "
+                           "7,95,500 next to PO 113; 12,40,000 next to PO 169. Copy each record's numbers from its own row.")
+    assert out["repair"]["flagged_numbers"] == ["7,95,500 next to PO 113", "12,40,000 next to PO 169"]
+    assert out["answer_text"].startswith("PO 113 (12,40,000 BDT)") and out["unverified_numbers"] == []
+
+
+def test_small_results_keep_their_rows_after_many_tool_calls(fake_llm):
+    """X01: the first query found PO 61, 113 and 169 (3 rows); after 6 more calls the model must
+    still see all three rows, so it cannot lose PO 113 while writing the answer."""
+    findings = "SELECT id, amount_bdt, approved_by_role FROM purchase_orders WHERE id IN (61, 113, 169) ORDER BY id"
+    listing = "SELECT id, amount_bdt FROM purchase_orders WHERE id <= 12"     # 12 rows: may be trimmed
+    script = [tool_call("sql_query", {"query": findings}, "c0"),
+              *[tool_call("sql_query", {"query": listing}, f"c{i}") for i in range(1, 7)],
+              AIMessage("PO 61, PO 113 and PO 169 broke Section 3.1.")]
+    fake = fake_llm(script)
+    out = run_data_agent("Check all POs", max_tool_calls=7)
+    bodies = [json.loads(m.content) for m in fake.seen[-1]["messages"] if isinstance(m, ToolMessage)]
+    assert len(bodies) == 7
+    assert [r["id"] for r in bodies[0]["rows"]] == [61, 113, 169]               # the findings, still in full
+    assert [b["rows"] == data_agent.ROWS_OMITTED for b in bodies[1:]] == [True] * 4 + [False] * 2
+    assert out["unverified_numbers"] == []
+
