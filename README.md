@@ -130,22 +130,53 @@ More diagrams (agent graph flow, approval sequence) are in [docs/architecture.md
 - **Ground truth:** expected values are never typed by hand. They come from `backend/data/ground_truth.json`, which the data generator computes and asserts, or from the policy documents.
 - **Strict scoring:** a number counts only if it is within tolerance **and** the app's own check verified it. Any number or citation the app flagged as unverified fails the scenario. Each run records the git commit.
 
-**Results** (final run: [DATE], commit [COMMIT]):
+**Results.** Two runs of the same 20 scenarios. v1 is re-scored offline with the current, stricter scorer, so both columns are scored the same way.
 
-| Metric | Result |
-|---|---|
-| Scenarios passed | [X%] |
-| Routing accuracy (the expected agents were called) | [X%] |
-| Answer correctness (expected facts, verified) | [X%] |
-| Citation accuracy (correct document and section) | [X%] |
-| Average latency | [X s] |
-| Average tokens per request (cached) | [X] |
-| Fallback rate | [X%] |
-| Repair rate | [X%] |
+| Metric | v1 (2026-12-14, commit `da43e29`) | v1.1 (2026-12-15, commit `77a3711`) |
+|---|---|---|
+| Scenarios passed | 85% (17/20) | 85% (17/20) |
+| Answer correctness (expected facts, verified) | 85% (17/20) | 90% (18/20) |
+| Routing accuracy (the expected agents were called) | 95% (19/20) | 90% (18/20) |
+| Citation accuracy (correct document and section) | 100% (7/7) | 100% (7/7) |
+| Median latency | 9.1 s | 8.6 s |
+| Average tokens per request (cached) | 10,962 (1,446) | 13,165 (1,357) |
+| Fallback rate | 35% (7/20) | 55% (11/20) |
+| Repair rate | 15% (3/20) | 25% (5/20) |
 
-Full per-scenario table: [`backend/eval/results.md`](backend/eval/results.md). Run it with `python -m eval.run_eval` (see below); `--dry-run` checks the harness with a mocked LLM.
+v1.1 fixed D03, X02 and X03. It failed X01, D08 and R01, which had passed in v1 (see the limitations below).
+- Per-scenario before/after: [`backend/eval/comparison_v1_v1.1.md`](backend/eval/comparison_v1_v1.1.md).
+- Full tables: [`results.md`](backend/eval/results.md) (v1.1) and [`results_v1_rescored.md`](backend/eval/results_v1_rescored.md) (v1).
+- Run the suite with `python -m eval.run_eval` (see below); `--dry-run` checks the harness with a mocked LLM.
 
-**Tests:** 471 backend tests (pytest, LLM mocked) and 52 frontend tests (vitest, fetch mocked).
+**What changed between v1 and v1.1:**
+- **Record-id verification:** a PO number in an answer must be the id of a row the model was shown, not just any number in the results (v1 named a PO 114 that broke no rule).
+- **Id–amount pairing check:** an amount written next to a PO must be that PO's own amount, so swapped amounts are caught and repaired.
+- **Rule-coverage check:** every rule the policy step found must be named in the data answer. A rule left out gets an automatic "Not checked: Section N - not verified" line, in the data step and the final answer.
+- **Calculation plan check:** a question that needs a policy rate times a quantity (X03) must have a data step. A plan without one is sent back to the planner once.
+- **List completeness:** the data agent must name every item it lists, not "and others" (v1 left out a peak month in D03).
+- **Small results kept in context:** older tool results are trimmed to their summary, except results of 10 rows or fewer. Small results usually hold the findings: one X01 run lost PO 113 that way.
+- **Cloudflare before Gemini** for the data agent and reports: it runs the same `gpt-oss-120b` model as Groq.
+
+**Model usage per provider (v1.1, every LLM attempt across the 20 scenarios):**
+
+| Provider | Calls that worked | Failed attempts | Tokens | Share |
+|---|---|---|---|---|
+| Groq (`gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b`) | 87 | 55 | 190,982 | 73% |
+| Cloudflare Workers AI (`gpt-oss-120b`) | 17 | 0 | 72,324 | 27% |
+
+All failed attempts were on Groq models (free-tier limits); Cloudflare took the overflow, so Gemini was never needed. The per-model split is in the comparison file.
+
+**Known limitations:**
+- **Run-to-run variation under free-tier rate limits.** 55% of v1.1 scenarios fell back to another model at least once. A question can get a different model, and so a different answer, from one run to the next.
+- **Planner routing is inconsistent on fallback models.**
+  - D08 added a policy step that the question did not need; the answer was still correct.
+  - R01 treated "prepare a briefing" as a data question, so no report was drafted for approval.
+- **A truncated result was presented as complete (X01).**
+  - The data step added `LIMIT 30` to a query that matched 45 orders and listed those 30 as every breach.
+  - It also counted approvers above the required level as breaches.
+  - Planned fix: detect results cut by a row limit, and forbid claiming completeness. The answer must then say the list is partial, or count first and filter further.
+
+**Tests:** 568 backend tests (pytest, LLM mocked) and 52 frontend tests (vitest, fetch mocked).
 
 ## MCP server
 
